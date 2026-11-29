@@ -56,6 +56,11 @@ SystemCallArchitectures=native
 PrivateDevices=yes
 ProtectClock=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Network, both ways: localhost (MQTT, and DNS through resolved's 127.0.0.53) and 10.0.0.0/8 (the LAN and the cam
+# VLAN), plus multicast and broadcast (Sonos and Roomba discovery). Services that need the internet reset the deny list
+# in their systemd.conf (IPAddressDeny=). Blocked packets are dropped, so a connection anywhere else times out
+IPAddressDeny=any
+IPAddressAllow=localhost 10.0.0.0/8 multicast 255.255.255.255
 # Audit mode: syscalls outside the usual set for services are logged (kernel log, audit type=1326), not blocked. Once
 # that's quiet, replace with SystemCallFilter=@system-service (see HARDENING_TODO.md)
 SystemCallLog=~@system-service
