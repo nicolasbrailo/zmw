@@ -109,6 +109,7 @@ request but the one on its screen:
 
 | Topic | Payload |
 |-------|---------|
+| `<prefix>/cmd/voice/processing` | `{"id"}`: this service has the recording and is having it transcribed |
 | `<prefix>/cmd/voice/transcription` | `{"id", "text"}`: what was understood, shown on the device; empty text for nothing |
 | `<prefix>/cmd/voice/result` | `{"id", "msg"}`: what came of it, shown on the device |
 
@@ -120,9 +121,13 @@ scratch dir (`~/run/baticasa/tmp`), so ZmwSpeechToText can read it by path. Next
 `<name>.json` with the recording's fields (all but the audio), the homeboard it came from (`hb_id`) and when we got
 it (`received`, unix time). `wakeword.html` lists them, for debugging.
 Retained events, events from prefixes without an `availability` record, and ones without a numeric id
-are dropped. Each saved recording is sent to ZmwSpeechToText (`transcribe` with its `wav_path`); its
-`transcription` announcement carries the same path back, and what it understood (`text`, `confidence`) is added to
-the recording's `.json` as `transcription`. The text goes back to the homeboard that recorded it, on
+are dropped. Each saved recording is sent to ZmwSpeechToText: `transcribe` with its `wav_path`, `source`
+`homeboard/<prefix>` (who asked, as ZmwSpeechToText's history and UI show it) and `req_id` the file's name without
+`.wav`. Its answer echoes all three, and is only taken if they match a recording that still exists and the homeboard
+its `.json` says recorded it. What it understood (`text`, `confidence`) is added to the recording's `.json` as
+`transcription`; if it couldn't transcribe it (`transcription_failed`), `transcription` is `{"error"}` instead, and
+the device is sent an empty transcription, so it says nothing was understood rather than wait until it gives up. As it is sent, the homeboard is told on
+`<prefix>/cmd/voice/processing` (`{"id"}`), so it shows "Transcribing…" rather than waiting in silence. The text goes back to the homeboard that recorded it, on
 `<prefix>/cmd/voice/transcription` with the request's `id` (empty when nothing was understood), as soon as it
 arrives. Requests in flight share nothing but ZmwSpeechToText, so several devices can ask at once. Sending
 `cmd/voice/result` is still to do.

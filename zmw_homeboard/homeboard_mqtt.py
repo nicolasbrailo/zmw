@@ -462,6 +462,14 @@ class HomeboardMqtt:
         return self._send_cmd(hb_id, 'ambience', 'announce',
                               json.dumps({"timeout": timeout_secs, "msg": msg}))
 
+    def voice_processing(self, hb_id, req_id):
+        """Tell a homeboard its wake word request req_id got here and is being transcribed (see "Wake word" in the
+        README), so it can tell that apart from a recording that never arrived.
+        """
+        if as_positive_int(req_id) is None:
+            return False
+        return self._send_cmd(hb_id, 'voice', 'processing', json.dumps({"id": req_id}))
+
     def voice_transcription(self, hb_id, req_id, text):
         """Tell a homeboard what was understood of its wake word request req_id (see "Wake word" in the README).
 

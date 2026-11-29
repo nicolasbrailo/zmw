@@ -981,6 +981,7 @@ class HomeboardWakewords extends React.Component {
   // transcribe (eg its model isn't loaded): then it just stays that way
   static renderTranscription(t) {
     if (!t || typeof t !== 'object') return (<em>no transcription</em>);
+    if (t.error) return (<span className="text-error">Failed: {String(t.error)}</span>);
     const text = (typeof t.text === 'string') ? t.text.trim() : '';
     const c = (t.confidence && typeof t.confidence === 'object') ? t.confidence : {};
     const num = (v) => (typeof v === 'number' ? v.toFixed(2) : null);

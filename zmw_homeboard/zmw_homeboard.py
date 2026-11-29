@@ -74,6 +74,15 @@ def _wakeword_meta_path(wav_path):
     return wav_path[:-len('.wav')] + '.json'
 
 
+def _wakeword_req_id(wav_path):
+    """The req_id a recording's transcribe request carries: its file name, which is unique, without .wav."""
+    return os.path.basename(wav_path)[:-len('.wav')]
+
+
+# The source of our transcribe requests: who asked, as ZmwSpeechToText shows it, and how we know an answer is ours
+_STT_SOURCE_PREFIX = 'homeboard/'
+
+
 def _prune_wakeword_dir(wakeword_dir):
     """Drops all but the newest _WAKEWORD_KEEP recordings, so the dir doesn't fill up."""
     try:
@@ -435,53 +444,61 @@ class ZmwHomeboard(ZmwMqttService):
             return
         log.info("Saved wake word recording %s from '%s' to %s", req['id'], hb_id, path)
         _prune_wakeword_dir(self._wakeword_dir)
-        # The result comes back as ZmwSpeechToText's transcription announcement, with this same path
-        self.message_svc("ZmwSpeechToText", "transcribe", {"wav_path": path})
+        # The result comes back as ZmwSpeechToText's transcription (or transcription_failed) announcement, which
+        # echoes all three
+        self.message_svc("ZmwSpeechToText", "transcribe", {
+            "wav_path": path,
+            "source": f"{_STT_SOURCE_PREFIX}{hb_id}",
+            "req_id": _wakeword_req_id(path),
+        })
+        # The device shows "Transcribing…" until then
+        if not self._core.voice_processing(hb_id, req['id']):
+            log.warning("Can't tell '%s' that request %s is being transcribed", hb_id, req['id'])
 
-    def _on_stt_transcription(self, payload):
-        """Send what ZmwSpeechToText understood of one of our recordings back to the homeboard that recorded it,
-        and store it in the recording's metadata, for the wake word page.
+    def _our_stt_answer(self, payload):
+        """(path, meta) of the recording a ZmwSpeechToText announcement answers, or None if it isn't ours.
 
-        Every transcription is announced to everyone (SMS voice messages too), so it's ours if its file is
-        a recording in wakeword_dir: those names are unique, so the path says which one it is, and its metadata
-        who asked. Requests in flight don't share anything else, so any number of them can be.
+        Every transcription is announced to everyone (SMS voice messages too). It's ours if it's for a recording in
+        wakeword_dir that still exists, with the req_id and source we sent for it: its file name, and the
+        homeboard its metadata says recorded it. Requests in flight share nothing else, so any number of them can
+        be. This is a check that the answer is meant for us and for that homeboard, not security: anyone on the
+        bus can announce anything.
         """
         if not isinstance(payload, dict):
-            return
+            return None
         path = payload.get('file')
         if not isinstance(path, str) or os.path.dirname(os.path.abspath(path)) != self._wakeword_dir:
-            return
+            return None
         if not _WAKEWORD_FILE_RE.match(os.path.basename(path)) or not os.path.isfile(path):
             # Pruned meanwhile, or not a recording
-            return
-        meta_path = _wakeword_meta_path(path)
+            return None
+        source = payload.get('source')
+        if not isinstance(source, str) or not source.startswith(_STT_SOURCE_PREFIX):
+            log.warning("Ignoring ZmwSpeechToText answer for %s: source %r isn't ours", path, source)
+            return None
+        if payload.get('req_id') != _wakeword_req_id(path):
+            log.warning("Ignoring ZmwSpeechToText answer for %s: req_id %r isn't the one we sent",
+                        path, payload.get('req_id'))
+            return None
         try:
-            with open(meta_path, encoding='utf-8') as fp:
+            with open(_wakeword_meta_path(path), encoding='utf-8') as fp:
                 meta = json.load(fp)
         except (OSError, ValueError):
             meta = None
-        if not isinstance(meta, dict):
-            meta = {}
-        text = payload.get('text')
-        text = text.strip() if isinstance(text, str) else ''
-        hb_id, req_id = meta.get('hb_id'), meta.get('id')
-        log.info("Wake word recording %s from '%s' says: '%s'", req_id, hb_id, text)
+        if not isinstance(meta, dict) or meta.get('hb_id') is None or meta.get('id') is None:
+            log.warning("Ignoring ZmwSpeechToText answer for %s: its metadata doesn't say who asked", path)
+            return None
+        if source[len(_STT_SOURCE_PREFIX):] != meta['hb_id']:
+            log.warning("Ignoring ZmwSpeechToText answer for %s: it's for '%s', but '%s' recorded it",
+                        path, source[len(_STT_SOURCE_PREFIX):], meta['hb_id'])
+            return None
+        return path, meta
 
-        # First, so the device shows it as soon as possible; storing it is only for the page. Recordings saved
-        # before their metadata was don't say who asked.
-        if hb_id is None or req_id is None:
-            log.warning("Can't send the transcription of %s back: its metadata doesn't say who asked", path)
-        elif not self._core.voice_transcription(hb_id, req_id, text):
-            log.warning("Can't send the transcription of request %s back to '%s'", req_id, hb_id)
-
-        meta['transcription'] = {
-            'text': text,
-            'confidence': payload.get('confidence'),
-            'ts': time.time(),
-        }
-        # Pruned while it was being transcribed: don't leave its metadata behind with no recording
+    def _save_wakeword_meta(self, path, meta):
+        """Rewrite a recording's metadata, unless the recording was pruned meanwhile (that'd leave it behind)."""
         if not os.path.isfile(path):
             return
+        meta_path = _wakeword_meta_path(path)
         # Replaced whole, so the page never reads half a file
         tmp_path = meta_path + '.tmp'
         try:
@@ -489,7 +506,44 @@ class ZmwHomeboard(ZmwMqttService):
                 json.dump(meta, fp)
             os.replace(tmp_path, meta_path)
         except OSError:
-            log.error("Can't save the transcription of %s", path, exc_info=True)
+            log.error("Can't save the metadata of %s", path, exc_info=True)
+
+    def _on_stt_transcription(self, payload):
+        """Send what ZmwSpeechToText understood of one of our recordings back to the homeboard that recorded it,
+        and store it in the recording's metadata, for the wake word page."""
+        ours = self._our_stt_answer(payload)
+        if ours is None:
+            return
+        path, meta = ours
+        text = payload.get('text')
+        text = text.strip() if isinstance(text, str) else ''
+        hb_id, req_id = meta['hb_id'], meta['id']
+        log.info("Wake word recording %s from '%s' says: '%s'", req_id, hb_id, text)
+        # First, so the device shows it as soon as possible; storing it is only for the page
+        if not self._core.voice_transcription(hb_id, req_id, text):
+            log.warning("Can't send the transcription of request %s back to '%s'", req_id, hb_id)
+        meta['transcription'] = {
+            'text': text,
+            'confidence': payload.get('confidence'),
+            'ts': time.time(),
+        }
+        self._save_wakeword_meta(path, meta)
+
+    def _on_stt_transcription_failed(self, payload):
+        """ZmwSpeechToText couldn't transcribe one of our recordings: tell the device nothing was understood
+        (rather than leave it waiting until it gives up), and keep why, for the wake word page."""
+        ours = self._our_stt_answer(payload)
+        if ours is None:
+            return
+        path, meta = ours
+        error = payload.get('error')
+        error = error if isinstance(error, str) and error else 'unknown error'
+        hb_id, req_id = meta['hb_id'], meta['id']
+        log.warning("Wake word recording %s from '%s' couldn't be transcribed: %s", req_id, hb_id, error)
+        if not self._core.voice_transcription(hb_id, req_id, ''):
+            log.warning("Can't tell '%s' that request %s couldn't be transcribed", hb_id, req_id)
+        meta['transcription'] = {'error': error, 'ts': time.time()}
+        self._save_wakeword_meta(path, meta)
 
     def _on_hb_online(self, hb_id):
         """Re-send the config we hold to a homeboard that just (re)started.
@@ -582,6 +636,8 @@ class ZmwHomeboard(ZmwMqttService):
 
         elif svc_name == "ZmwSpeechToText" and subtopic == "transcription":
             self._on_stt_transcription(payload)
+        elif svc_name == "ZmwSpeechToText" and subtopic == "transcription_failed":
+            self._on_stt_transcription_failed(payload)
 
         # Someone rang: every homeboard gets the ring, with the door's streams so it can show who's there
         elif svc_name == "ZmwDoorman" and subtopic == "on_doorbell_ring":
@@ -637,7 +693,7 @@ class ZmwHomeboard(ZmwMqttService):
 
         Each has `file` (for /wakeword/file/<file>), `received` (unix time we got it) and, from the metadata saved
         next to it, `hb_id`, `id`, `ts`, `duration_ms`, `sample_rate`, `end` and `transcription` (`text`,
-        `confidence` and `ts`, once ZmwSpeechToText answered); those are null for a recording saved without
+        `confidence` and `ts` once ZmwSpeechToText answered, or `error` and `ts` if it couldn't); those are null for a recording saved without
         metadata, whose `received` is the file's mtime.
         """
         try:
