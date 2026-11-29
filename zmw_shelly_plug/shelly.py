@@ -86,25 +86,37 @@ class ShellyPlug(ShellyGen2):
         self._host = host
         self._stats = None
         self._device_cfg = {}
+        self._cfg_fetch_lock = threading.Lock()
         self.update_device_config()
 
     def update_device_config(self):
-        """Fetch and cache device configuration."""
+        """Fetch and cache device configuration in the background. On failure, keeps the last known config."""
+        if not self._cfg_fetch_lock.acquire(blocking=False):
+            # A fetch is already in flight
+            return
+
         def _f():
             try:
                 self._device_cfg = self.post("Switch.GetConfig", {"id": 0})
             except (RequestException, PermissionError, LookupError, ValueError, KeyError):
-                self._device_cfg = {}
+                pass
+            finally:
+                self._cfg_fetch_lock.release()
 
         thread = threading.Thread(target=_f, daemon=True)
         thread.start()
 
+    def get_host(self):
+        """Return the host this client talks to."""
+        return self._host
+
     def get_name(self):
-        """Return device name."""
-        if "name" not in self._device_cfg:
+        """Return the name configured in the device, or None if it's not known yet (or the device has none)."""
+        name = self._device_cfg.get("name")
+        if not name:
             self.update_device_config()
-            self._device_cfg["name"] = self._host
-        return self._device_cfg["name"]
+            return None
+        return name
 
     def get_stats_bg(self):
         """ Same as get_stats, but will return last cached stats and then fetch new ones in the background """

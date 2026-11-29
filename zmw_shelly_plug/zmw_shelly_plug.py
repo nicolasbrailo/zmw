@@ -23,9 +23,12 @@ class ZmwShellyPlug(ZmwMqttService):
         self._devices = [ShellyPlug(host) for host in cfg["devices_to_monitor"]]
         self._bcast_period_secs = cfg["bcast_period_secs"]
         self._timer = None
+        self._warned_unnamed = set()
 
-        www.serve_url('/ls_devs', lambda: [d.get_name() for d in self._devices])
-        www.serve_url('/all_stats', lambda: {d.get_name(): d.get_stats_bg() for d in self._devices})
+        # The UI also lists plugs with no known name yet, by host. MQTT only ever uses the device name, since other
+        # services (eg sensormon) use it as an id.
+        www.serve_url('/ls_devs', lambda: [d.get_name() or d.get_host() for d in self._devices])
+        www.serve_url('/all_stats', lambda: {d.get_name() or d.get_host(): d.get_stats_bg() for d in self._devices})
         self._bcast()
 
     def get_mqtt_description(self):
@@ -52,7 +55,7 @@ class ZmwShellyPlug(ZmwMqttService):
             },
             "announcements": {
                 "<device_name>/stats": {
-                    "description": "Periodically published stats for each online Shelly plug",
+                    "description": "Periodically published stats for each online Shelly plug with a known name",
                     "payload": {
                         "device_name": "Name",
                         "powered_on": "Switch is on",
@@ -88,8 +91,15 @@ class ZmwShellyPlug(ZmwMqttService):
         self._timer.start()
         for dev in self._devices:
             stats = dev.get_stats_bg()
-            if stats and stats["online"]:
-                self.publish_own_svc_message(f'{stats["device_name"]}/stats', stats)
+            if not stats or not stats["online"]:
+                continue
+            if not stats["device_name"]:
+                if dev.get_host() not in self._warned_unnamed:
+                    self._warned_unnamed.add(dev.get_host())
+                    log.warning("Shelly plug %s is online but has no known name, won't broadcast its stats until "
+                                "it has one (this is normal right after startup)", dev.get_host())
+                continue
+            self.publish_own_svc_message(f'{stats["device_name"]}/stats', stats)
 
     def stop(self):
         """Stop the broadcast timer and clean up."""
@@ -106,10 +116,10 @@ class ZmwShellyPlug(ZmwMqttService):
         match subtopic:
             case "ls_devs":
                 self.publish_own_svc_message("ls_devs_reply",
-                    [d.get_name() for d in self._devices])
+                    [d.get_name() for d in self._devices if d.get_name()])
             case "all_stats":
                 self.publish_own_svc_message("all_stats_reply",
-                    {d.get_name(): d.get_stats_bg() for d in self._devices})
+                    {d.get_name(): d.get_stats_bg() for d in self._devices if d.get_name()})
             case "get_mqtt_description":
                 self.publish_own_svc_message("get_mqtt_description_reply",
                     self.get_mqtt_description())
