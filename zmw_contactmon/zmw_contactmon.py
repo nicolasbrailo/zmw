@@ -9,6 +9,8 @@ from transition_executor import TransitionExecutor
 from validate_config import validate_cfg_actions
 from z2m_sensor_debouncer import Z2mContactSensorDebouncer
 
+from werkzeug.exceptions import HTTPException
+
 import os
 import pathlib
 
@@ -136,13 +138,20 @@ class ZmwContactmon(ZmwMqttService):
             return
         match subtopic:
             case "skip_chimes":
-                self._exec.skip_chimes_with_timeout(msg.get('timeout'))
+                try:
+                    self._exec.skip_chimes_with_timeout(msg.get('timeout'))
+                except HTTPException as ex:
+                    log.warning("Ignoring invalid skip_chimes request %s: %s", msg, ex.description)
+                    return
                 self.publish_own_svc_message("publish_state_reply", self._svc_state())
             case "enable_chimes":
                 self._exec.enable_chimes()
                 self.publish_own_svc_message("publish_state_reply", self._svc_state())
             case "chime_override":
-                self._exec.chime_override(msg['sensor_name'], msg['action'], msg['url'], msg.get('timeout'))
+                try:
+                    self._exec.chime_override(msg['sensor_name'], msg['action'], msg['url'], msg.get('timeout'))
+                except HTTPException as ex:
+                    log.warning("Ignoring invalid chime_override request %s: %s", msg, ex.description)
             case "publish_state":
                 self.publish_own_svc_message("publish_state_reply", self._svc_state())
             case "get_mqtt_description":
