@@ -44,12 +44,12 @@ done
 echo "Will restart all services, Ctrl-C to cancel. Services: ${services[*]}"
 read
 
-# Stop all services together
+# Prompt for sudo once, up front, so later sudo calls don't fight over the tty
+sudo -v
+
+# Stop all services together (systemctl stops multiple units in parallel)
 echo "Stopping all services..."
-for svc in "${services[@]}"; do
-    sudo systemctl stop "$svc" &
-done
-wait
+sudo systemctl stop "${services[@]}"
 sleep 1
 
 # Ensure system monitoring is ready first
