@@ -5,8 +5,8 @@
     {"days": "everyday", "hour": 17, "minute": 7, "serving_size": 1},
     {"days": "everyday", "hour": 17, "minute": 8, "serving_size": 1}
   ],
-  "telegram_on_error": true,
-  "telegram_on_success": true,
-  "telegram_day_summary": false,
-  "telegram_summary_delay_minutes": 30
+  "sms_on_error": true,
+  "sms_on_success": true,
+  "sms_day_summary": false,
+  "sms_summary_delay_minutes": 30
 }

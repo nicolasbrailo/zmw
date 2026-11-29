@@ -7,7 +7,7 @@ Scheduled home automation service. Runs calendar-based cron jobs for lights, not
 - **Auto lights off**: At a configured day/time, checks if any lights were left on, turns them off, and logs the event. Useful for weekday mornings after everyone leaves the house.
 - **Vacation mode**: Simulates occupancy by turning random lights on in the late afternoon, dimming them in the evening, and shutting everything off at night.
 - **Speaker announcements**: Plays scheduled TTS announcements through speakers at configured times (e.g. daily reminders).
-- **Battery alerts**: Weekly check (Sundays at 10:00) for devices with battery below 30%, sends a Telegram notification listing them.
+- **Battery alerts**: Weekly check (Sundays at 10:00) for devices with battery below 30%, sends an SMS notification listing them (`msg_reason` `low_battery`).
 
 ## Configuration
 
@@ -34,7 +34,7 @@ Scheduled home automation service. Runs calendar-based cron jobs for lights, not
 
 ## Service Dependencies
 
-- **ZmwTelegram** - Used to send battery alert notifications and vacation mode status messages
+- **ZmwSms** - Used to send battery alert SMS notifications (`low_battery`) and vacation mode status SMS (`vacation_mode`)
 - **ZmwSpeakerAnnounce** - Used to play scheduled TTS announcements
 
 ![](README_screenshot.png)

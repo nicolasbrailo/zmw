@@ -111,7 +111,7 @@ class ZmwSpeakerAnnounce(ZmwMqttService):
     """MQTT proxy for Sonos speaker announcements."""
     def __init__(self, cfg, www, _sched):
         super().__init__(cfg, "zmw_speaker_announce", scheduler=_sched,
-                         svc_deps=["ZmwTextToSpeech", "ZmwTelegram", "ZmwHomeboard"])
+                         svc_deps=["ZmwTextToSpeech", "ZmwSms", "ZmwHomeboard"])
         self._cfg = cfg
         self._announce_vol = cfg['announce_volume']
         self._announcement_history = deque(maxlen=10)
@@ -161,8 +161,8 @@ class ZmwSpeakerAnnounce(ZmwMqttService):
 
     def _record_announcement(self, phrase, lang, volume, uri, *, source, tts_result=None, speakers=None,
                              notify=True):
-        """source is who asked for it: mqtt, http, telegram_user or telegram_bot. tts_result is what
-        _get_tts_asset returned, for TTS announcements. speakers is what was requested (None: all)."""
+        """source is who asked for it: mqtt, http, sms_user or sms_bot. tts_result is
+        what _get_tts_asset returned, for TTS announcements. speakers is what was requested (None: all)."""
         entry = {
             'timestamp': datetime.now().isoformat(),
             'source': source,
@@ -265,9 +265,9 @@ class ZmwSpeakerAnnounce(ZmwMqttService):
         return GOOGLE_TTS_LANGUAGES
 
     def on_dep_published_message(self, svc_name, subtopic, payload):
-        if svc_name == 'ZmwTelegram' and subtopic in ("on_command/shout", "on_command/bot_shout"):
+        if svc_name == 'ZmwSms' and subtopic in ("on_command/shout", "on_command/bot_shout"):
             if 'cmd_args' not in payload:
-                log.warning("ZmwTelegram::%s called with invalid payload: %s", subtopic, payload)
+                log.warning("ZmwSms::%s called with invalid payload: %s", subtopic, payload)
                 return
             if subtopic == "on_command/bot_shout":
                 txt, voice, speakers = self._parse_bot_shout(payload['cmd_args'])
@@ -275,16 +275,17 @@ class ZmwSpeakerAnnounce(ZmwMqttService):
                 kwargs = {'voice': voice, 'speakers': speakers, 'fuzzy': False, 'is_bot': True}
             else:
                 txt, kwargs = ' '.join(payload['cmd_args']).strip(), {}
+            kwargs['msg_id'] = payload.get('msg_id')
             if len(txt) == 0:
-                log.warning("ZmwTelegram::%s called with no text: %s", subtopic, payload)
+                log.warning("ZmwSms::%s called with no text: %s", subtopic, payload)
                 return
             # Run in a thread to avoid blocking the MQTT callback thread (would deadlock)
             threading.Thread(target=self._handle_shout, args=(txt,), kwargs=kwargs, daemon=True).start()
-        if svc_name == 'ZmwTelegram' and subtopic == "on_command/bot_shout_voices":
-            threading.Thread(target=self._bot_reply_voices, daemon=True).start()
-        if svc_name == 'ZmwTelegram' and subtopic == "on_command/bot_shout_speakers":
+        if svc_name == 'ZmwSms' and subtopic == "on_command/bot_shout_voices":
+            threading.Thread(target=self._bot_reply_voices, args=(payload.get('msg_id'),), daemon=True).start()
+        if svc_name == 'ZmwSms' and subtopic == "on_command/bot_shout_speakers":
             # Speaker discovery is slow, don't block the MQTT thread
-            threading.Thread(target=self._bot_reply_speakers, daemon=True).start()
+            threading.Thread(target=self._bot_reply_speakers, args=(payload.get('msg_id'),), daemon=True).start()
         if svc_name == 'ZmwHomeboard' and subtopic == "audio_targets":
             self._set_homeboard_audio_targets(payload)
         self._rr.on_reply(subtopic, payload)
@@ -298,17 +299,17 @@ class ZmwSpeakerAnnounce(ZmwMqttService):
         if service_name == "ZmwHomeboard":
             # audio_targets only says when it changes: ask for the current list
             threading.Thread(target=self._fetch_homeboard_audio_targets, daemon=True).start()
-        if service_name == "ZmwTelegram":
-            self.message_svc("ZmwTelegram",
+        if service_name == "ZmwSms":
+            self.message_svc("ZmwSms",
                              "register_command", {'cmd': 'shout', 'descr': 'Announce something over speakers'})
             # Commands for bots (eg an LLM), named /bot_[service]_[command]
-            self.message_svc("ZmwTelegram", "register_command", {
+            self.message_svc("ZmwSms", "register_command", {
                 'cmd': 'bot_shout',
                 'descr': 'Announce over speakers, args as JSON: {"msg": "text", "voice?": "name", '
                          '"speakers?": ["name", ...]}. See bot_shout_voices and bot_shout_speakers'})
-            self.message_svc("ZmwTelegram", "register_command", {
+            self.message_svc("ZmwSms", "register_command", {
                 'cmd': 'bot_shout_voices', 'descr': 'List voices for bot_shout, as JSON'})
-            self.message_svc("ZmwTelegram", "register_command", {
+            self.message_svc("ZmwSms", "register_command", {
                 'cmd': 'bot_shout_speakers', 'descr': 'List speakers for bot_shout, as JSON'})
 
     def _set_homeboard_audio_targets(self, homeboards):
@@ -359,17 +360,17 @@ class ZmwSpeakerAnnounce(ZmwMqttService):
         try:
             args = json.loads(' '.join(cmd_args))
         except json.JSONDecodeError:
-            log.warning("ZmwTelegram::bot_shout called with invalid JSON: %s", cmd_args)
+            log.warning("ZmwSms::bot_shout called with invalid JSON: %s", cmd_args)
             return '', None, None
         if not isinstance(args, dict) or not isinstance(args.get('msg'), str):
-            log.warning("ZmwTelegram::bot_shout needs a JSON object with a msg, got: %s", args)
+            log.warning("ZmwSms::bot_shout needs a JSON object with a msg, got: %s", args)
             return '', None, None
 
         voice = None
         if args.get('voice'):
             voice = self._find_zmw_tts_voice(str(args['voice']))
             if voice is None:
-                log.warning("ZmwTelegram::bot_shout requested unknown voice '%s', using default", args['voice'])
+                log.warning("ZmwSms::bot_shout requested unknown voice '%s', using default", args['voice'])
 
         speakers = args.get('speakers')
         if isinstance(speakers, str):
@@ -379,22 +380,28 @@ class ZmwSpeakerAnnounce(ZmwMqttService):
         speakers = [str(s).strip() for s in speakers if str(s).strip()] if speakers else None
         return args['msg'].strip(), voice, speakers or None
 
-    def _bot_reply_voices(self):
+    def _reply_sms(self, msg_id, msg):
+        """Answer a bot command over SMS, msg_id is the command's"""
+        self.message_svc("ZmwSms", "send_text", {
+            'msg': msg, 'msg_source': 'zmw_speaker_announce', 'msg_reason': 'shout_reply', 'in_reply_to': msg_id})
+
+    def _bot_reply_voices(self, msg_id):
         if not self._zmw_tts_voices:
             # Maybe ZmwTextToSpeech wasn't up when we started
             self._fetch_zmw_tts_voices(retries=1)
         if not self._zmw_tts_voices:
-            self.message_svc("ZmwTelegram", "send_text", {'msg': 'bot_shout_voices: ZmwTextToSpeech unavailable'})
+            self._reply_sms(msg_id, 'bot_shout_voices: ZmwTextToSpeech unavailable')
             return
         voices = [{'voice': v['name'], 'locale': v['locale']} for v in self._zmw_tts_voices]
-        self.message_svc("ZmwTelegram", "send_text", {'msg': json.dumps(voices)})
+        self._reply_sms(msg_id, json.dumps(voices))
 
-    def _bot_reply_speakers(self):
-        self.message_svc("ZmwTelegram", "send_text", {'msg': json.dumps(self._list_speakers())})
+    def _bot_reply_speakers(self, msg_id):
+        self._reply_sms(msg_id, json.dumps(self._list_speakers()))
 
-    def _handle_shout(self, txt, voice=None, speakers=None, fuzzy=True, is_bot=False):
+    def _handle_shout(self, txt, voice=None, speakers=None, fuzzy=True, is_bot=False, msg_id=None):
         """Announce txt. voice=None uses the default TTS voice, speakers=None announces on all speakers.
-        is_bot: request from a bot, may be long and must use ZMW TTS (never fall back to Google TTS)."""
+        is_bot: request from a bot, may be long and must use ZMW TTS (never fall back to Google TTS).
+        msg_id: the request's SMS, to reply to it"""
         try:
             vol = self._announce_vol
             log.info("Shout '%s' with voice %s on speakers %s", txt, voice or 'default', speakers or 'all')
@@ -405,12 +412,12 @@ class ZmwSpeakerAnnounce(ZmwMqttService):
                 local_path, tts_result = self._get_tts_asset(txt, lang_or_voice=voice, fuzzy=fuzzy)
             remote_path = f"{self._public_tts_base}/{local_path}"
             self._record_announcement(txt, voice, vol, remote_path, tts_result=tts_result, speakers=speakers,
-                                      source='telegram_bot' if is_bot else 'telegram_user')
+                                      source='sms_bot' if is_bot else 'sms_user')
             self._announce(remote_path, vol, speakers=speakers, msg=txt, synced=True)
         except Exception as ex:
             log.exception("Failed to handle shout: '%s'", txt)
             if is_bot:
-                self.message_svc("ZmwTelegram", "send_text", {'msg': f"bot_shout failed: {ex}"})
+                self._reply_sms(msg_id, f"bot_shout failed: {ex}")
 
     def _get_tts_asset(self, text, lang_or_voice, fuzzy=True, zmw_tts_only=False, timeout=_ZMW_TTS_TIMEOUT):
         """Get a TTS mp3 asset. Returns (local_filename, tts_result_dict). tts_result_dict is ZmwTextToSpeech's
@@ -466,9 +473,9 @@ class ZmwSpeakerAnnounce(ZmwMqttService):
             # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
             # Reads: /shout commands, and which homeboards can play audio. (ZmwTextToSpeech is request/reply
             # only, so not a read.)
-            "reads_mqtt_topic": ["zmw_telegram", "zmw_homeboard"],
+            "reads_mqtt_topic": ["zmw_sms", "zmw_homeboard"],
             # Writes: synthesis requests, registering the /shout commands, and announce_audio to homeboards.
-            "writes_mqtt_topic": ["zmw_text_to_speech", "zmw_telegram", "zmw_homeboard"],
+            "writes_mqtt_topic": ["zmw_text_to_speech", "zmw_sms", "zmw_homeboard"],
             "llm_skip_commands": ["ls"],
             "commands": {
                 "ls": {
@@ -523,7 +530,7 @@ class ZmwSpeakerAnnounce(ZmwMqttService):
                 "announcement_history_reply": {
                     "description": "Announcement history",
                     "payload": [{"timestamp": "ISO timestamp",
-                                 "source": "Who requested it: mqtt, http, telegram_user or telegram_bot",
+                                 "source": "Who requested it: mqtt, http, sms_user or sms_bot",
                                  "phrase?": "Text", "lang": "Requested language or voice",
                                  "voice": "Voice used (ZMW TTS voice_id, or google_tts:<lang>); null if not TTS",
                                  "volume": "Volume", "uri": "Asset URI"}]

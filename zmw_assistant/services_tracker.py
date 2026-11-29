@@ -6,7 +6,7 @@ from zzmw_lib.logs import build_logger
 log = build_logger("ZmwAssistantSvcTracker")
 
 
-_SKIP_SERVICES = {'ZmwDoorman', 'ZmwShellyPlug', 'ZmwSpeechToText', 'ZmwTelegram', 'ZmwWhatsapp'}
+_SKIP_SERVICES = {'ZmwDoorman', 'ZmwShellyPlug', 'ZmwSpeechToText', 'ZmwTelegram', 'ZmwWhatsapp', 'ZmwSms'}
 
 _REPLY_TOPIC_RE = re.compile(r'\s*\.?\s*Response\s+(published\s+)?on\s+\S+\s*$', re.IGNORECASE)
 def _strip_reply_suffix(description):

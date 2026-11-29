@@ -1,5 +1,5 @@
 """ Checks that robots run when scheduled, and that their missions don't run into trouble. Problems (and, optionally,
-successful scheduled runs) are reported with a notify callback (eg Telegram). Missed runs are kept as alerts until
+successful scheduled runs) are reported with a notify callback (eg SMS). Missed runs are kept as alerts until
 they clear. Also starts the runs of robots with a schedule in the service config, instead of their own, and keeps a
 history of runs (see RunHistory). """
 from datetime import datetime, timedelta

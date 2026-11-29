@@ -22,8 +22,7 @@ Each sensor in `actions` maps event types to action handlers:
 
 | Action | Description | Required params |
 |--------|-------------|-----------------|
-| `telegram` | Send a message via ZmwTelegram | `msg` |
-| `whatsapp` | Send a message via ZmwWhatsapp | `msg` |
+| `sms` | Send a short message (Telegram, WhatsApp...) via ZmwSms, with `msg_source` `zmw_contactmon` and `msg_reason` from the config (default `contact_<event>`, eg `contact_open`) | `msg`, `msg_reason?` |
 | `tts_announce` | Broadcast a TTS message via ZmwSpeakerAnnounce | `msg`, `lang` |
 | `sound_asset_announce` | Play a sound file via ZmwSpeakerAnnounce | `public_www` |
 
@@ -43,8 +42,7 @@ When `curfew_hour` is configured, a daily check runs at that time. Any sensor in
 ## Dependencies
 
 - `ZmwSpeakerAnnounce` - for TTS and sound asset announcements
-- `ZmwWhatsapp` - for WhatsApp notifications
-- `ZmwTelegram` - for Telegram notifications
+- `ZmwSms` - for SMS notifications (it picks Telegram, WhatsApp... from `msg_reason`)
 
 ## MQTT
 

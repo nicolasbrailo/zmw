@@ -27,7 +27,7 @@ class TestValidateCfgActions:
                     'normal_state': True,
                     'timeout_secs': 300,
                     'open': {
-                        'telegram': {'msg': 'Door opened'}
+                        'sms': {'msg': 'Door opened'}
                     }
                 }
             }
@@ -119,7 +119,7 @@ class TestValidateCfgActions:
                 'SensorName1': {
                     'normal_state': True,
                     'timeout': {
-                        'telegram': {'msg': 'Timeout'}
+                        'sms': {'msg': 'Timeout'}
                     }
                 }
             }
@@ -134,7 +134,7 @@ class TestValidateCfgActions:
                 'SensorName1': {
                     'normal_state': True,
                     'curfew': {
-                        'telegram': {'msg': 'Curfew alert'}
+                        'sms': {'msg': 'Curfew alert'}
                     }
                 }
             }
@@ -157,35 +157,36 @@ class TestValidateCfgActions:
         with pytest.raises(KeyError, match="Invalid actions.*Known actions"):
             validate_cfg_actions(self.www_dir, self.www_public_url, cfg)
 
-    def test_telegram_missing_msg(self):
-        """Test telegram action requires msg"""
+    def test_sms_missing_msg(self):
+        """Test sms action requires msg"""
         cfg = {
             'actions': {
                 'SensorName1': {
                     'normal_state': True,
                     'open': {
-                        'telegram': {}
+                        'sms': {}
                     }
                 }
             }
         }
-        with pytest.raises(ValueError, match="Telegram notification but is missing a message"):
+        with pytest.raises(ValueError, match="requests a message but is missing its msg"):
             validate_cfg_actions(self.www_dir, self.www_public_url, cfg)
 
-    def test_whatsapp_missing_msg(self):
-        """Test whatsapp action requires msg"""
-        cfg = {
-            'actions': {
-                'SensorName1': {
-                    'normal_state': True,
-                    'open': {
-                        'whatsapp': {}
+    def test_backend_actions_point_to_sms(self):
+        """Test actions named after a backend point to the sms action"""
+        for old_act in ('telegram', 'whatsapp'):
+            cfg = {
+                'actions': {
+                    'SensorName1': {
+                        'normal_state': True,
+                        'open': {
+                            old_act: {'msg': 'Door opened'}
+                        }
                     }
                 }
             }
-        }
-        with pytest.raises(ValueError, match="Whatsapp notification but is missing a message"):
-            validate_cfg_actions(self.www_dir, self.www_public_url, cfg)
+            with pytest.raises(KeyError, match="Send SMS with the 'sms' action"):
+                validate_cfg_actions(self.www_dir, self.www_public_url, cfg)
 
     def test_tts_and_sound_asset_both_present(self):
         """Test tts_announce and sound_asset_announce cannot both be present"""
@@ -301,7 +302,7 @@ class TestValidateCfgActions:
                 'SensorName1': {
                     'normal_state': True,
                     'curfew': {
-                        'telegram': {'msg': 'Curfew alert'}
+                        'sms': {'msg': 'Curfew alert'}
                     }
                 }
             }

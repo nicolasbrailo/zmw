@@ -8,7 +8,7 @@ Heating system manager that controls a boiler via a Zigbee on/off relay. Does no
 
 - **Schedule-based control**: 15-minute slot granularity. Each slot can be Always on, Always off, or Rule-based (decided by configured rules).
 - **User overrides**: Boost button turns on heating for 1-12 hours. Off-now turns off until the next scheduled off slot.
-- **Telegram integration**: Send `/tengofrio` via Telegram for a 1-hour heating boost. Receives notifications when the boiler turns on or off.
+- **SMS integration** (via ZmwSms): send `/tengofrio` over SMS for a 1-hour heating boost. Sends an SMS when the boiler turns on or off (`msg_reason` `heating_state`).
 - **Rule-based heating**: Reads Zigbee2MQTT temperature sensors and applies rules:
   - `DefaultOff` / `DefaultOn` -- unconditional fallback rules.
   - `CheckTempsWithinRange` -- turns boiler on/off when any monitored sensor crosses min/max thresholds.
@@ -20,7 +20,7 @@ Heating system manager that controls a boiler via a Zigbee on/off relay. Does no
 
 ![](README_screenshot2.png)
 
-Every state change carries a human-readable reason. The web UI and Telegram notifications explain exactly why the boiler is on or off (e.g. "Sensor TempSensor reports 18.94C, target is 20.0C between 08:00 and 09:00").
+Every state change carries a human-readable reason. The web UI and SMS notifications explain exactly why the boiler is on or off (e.g. "Sensor TempSensor reports 18.94C, target is 20.0C between 08:00 and 09:00").
 
 ## Configuration
 

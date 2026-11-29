@@ -148,7 +148,7 @@ class TestVisitorNotifier:
         notifier.on_visitor_event('on_face_identified', identified('s2'))
         assert reported == [('s1', 'Belen is at the door')]
 
-    def test_new_regular_visitor_goes_to_telegram_only(self):
+    def test_new_regular_visitor_is_announced_separately(self):
         announced = []
         notifier = VisitorNotifier(CFG, lambda path, text: self.sent.append((path, text)), self.clock.schedule,
                                    send_new_visitor=lambda path, text: announced.append((path, text)),

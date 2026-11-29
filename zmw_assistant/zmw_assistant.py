@@ -127,12 +127,16 @@ class ZmwAssistant(ZmwMqttServiceMonitor):
         threading.Thread(
             target=self._handle_stt, args=(text, source), daemon=True).start()
 
+    def _send_sms(self, msg):
+        self.broadcast('zmw_sms/send_text',
+                       {'msg': msg, 'msg_source': 'zmw_assistant', 'msg_reason': 'assistant_reply'})
+
     def _handle_stt(self, text, source):
         reply, _, _ = self._ask_llm(text)
         log.info("LLM reply: %s", reply)
         exec_result = self._llm_exec(reply, prompt=text)
         if isinstance(exec_result, dict) and exec_result.get('error'):
-            self.broadcast('zmw_telegram/send_text', {'msg': exec_result['error']})
+            self._send_sms(exec_result['error'])
         elif exec_result is not None:
             msg = ''
             if self._echo:
@@ -140,7 +144,7 @@ class ZmwAssistant(ZmwMqttServiceMonitor):
             if exec_result:
                 msg += json.dumps(exec_result, default=str)
             if msg.strip():
-                self.broadcast('zmw_telegram/send_text', {'msg': msg.strip()})
+                self._send_sms(msg.strip())
         self._history.append({
             'prompt': text, 'reply': reply, 'exec_result': exec_result,
             'time': time.time(), 'source': source,

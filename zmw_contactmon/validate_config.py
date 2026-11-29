@@ -17,7 +17,7 @@ def validate_cfg_actions(www_local_path, www_public_url, cfg):
         KeyError: If invalid action or event types are specified
         ValueError: If required configuration is missing or invalid
     """
-    valid_acts = set(['telegram', 'whatsapp', 'tts_announce', 'sound_asset_announce'])
+    valid_acts = set(['sms', 'tts_announce', 'sound_asset_announce'])
     valid_events = set(['normal_state', 'timeout_secs', 'open', 'close', 'timeout', 'curfew'])
     all_actions = cfg['actions']
 
@@ -47,13 +47,14 @@ def validate_cfg_actions(www_local_path, www_public_url, cfg):
                 raise ValueError(f"Sensor {sensor}: defined curfew action, but no curfew specified")
 
             for act in act_descr:
+                if act in ('telegram', 'whatsapp'):
+                    raise KeyError(f"Sensor {sensor}.{evt}: unknown action '{act}'. Send SMS with the 'sms' action "
+                                   "(optional msg_reason), ZmwSms's service_filter picks the backend")
                 if act not in valid_acts:
                     raise KeyError(f"Invalid actions '{act}' for sensor {sensor}.{evt}. Known actions: {valid_acts}")
 
-            if 'telegram' in act_descr and 'msg' not in act_descr['telegram']:
-                raise ValueError(f"Sensor {sensor}.{evt} requests Telegram notification but is missing a message")
-            if 'whatsapp' in act_descr and 'msg' not in act_descr['whatsapp']:
-                raise ValueError(f"Sensor {sensor}.{evt} requests Whatsapp notification but is missing a message")
+            if 'sms' in act_descr and 'msg' not in act_descr['sms']:
+                raise ValueError(f"Sensor {sensor}.{evt} requests a message but is missing its msg")
             if 'tts_announce' in act_descr:
                 if 'sound_asset_announce' in act_descr:
                     raise ValueError(

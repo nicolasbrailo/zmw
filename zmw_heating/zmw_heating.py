@@ -22,7 +22,7 @@ log = build_logger("ZmwHeating")
 class ZmwHeating(ZmwMqttService):
     """ Service to control an on/off relay that operates a boiler """
     def __init__(self, cfg, www, sched):
-        super().__init__(cfg, "zmw_heating", scheduler=sched, svc_deps=['ZmwTelegram'])
+        super().__init__(cfg, "zmw_heating", scheduler=sched, svc_deps=['ZmwSms'])
 
         self._z2m_boiler_name = cfg['zigbee_boiler_name']
         self._rules = create_rules_from_config(cfg['rules'])
@@ -78,13 +78,13 @@ class ZmwHeating(ZmwMqttService):
 
     def get_mqtt_description(self):
         return {
-            "description": "Manages heating via a boiler with a Zigbee on/off relay. Has a schedule with on/off overrides, temperature-based rules, and Telegram integration",
+            "description": "Manages heating via a boiler with a Zigbee on/off relay. Has a schedule with on/off overrides, temperature-based rules, and SMS integration",
             "meta": self.get_service_meta(),
             # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
             # Reads: boiler/sensor state, /tengofrio boost command.
-            "reads_mqtt_topic": ["zigbee2mqtt", "zmw_telegram"],
-            # Writes: drives the boiler, reports back over Telegram.
-            "writes_mqtt_topic": ["zigbee2mqtt", "zmw_telegram"],
+            "reads_mqtt_topic": ["zigbee2mqtt", "zmw_sms"],
+            # Writes: drives the boiler, reports back over SMS.
+            "writes_mqtt_topic": ["zigbee2mqtt", "zmw_sms"],
             "commands": {
                 "svc_state": {
                     "description": "Service state (schedule, boiler, sensors). Response on svc_state_reply",
@@ -184,14 +184,14 @@ class ZmwHeating(ZmwMqttService):
         }
 
     def on_service_came_up(self, service_name):
-        if service_name == "ZmwTelegram":
-            self.message_svc("ZmwTelegram", "register_command",
+        if service_name == "ZmwSms":
+            self.message_svc("ZmwSms", "register_command",
                              {'cmd': 'tengofrio',
                               'descr': 'Heating boost'})
 
     def on_dep_published_message(self, svc_name, subtopic, msg):
         match svc_name:
-            case 'ZmwTelegram':
+            case 'ZmwSms':
                 if subtopic.startswith("on_command/tengofrio"):
                     self.schedule.active().boost(1)
 
@@ -331,17 +331,18 @@ class ZmwHeating(ZmwMqttService):
         })
 
         if old.request_on == new.request_on:
-            log.debug("Boiler state hasn't actually changed (state is %s, reason %s), will skip Telegram notification",
+            log.debug("Boiler state hasn't actually changed (state is %s, reason %s), will skip SMS notification",
                       new.request_on, new.reason)
             return
         if is_first_set:
-            log.debug("Skip Telegram notifications for service startup")
+            log.debug("Skip SMS notifications for service startup")
             return
 
         msg = f'Heating is now {now_on} (was {old_on}). Reason: {new.reason}'
         try:
-            self.message_svc("ZmwTelegram", "send_text", {'msg': msg})
+            self.message_svc("ZmwSms", "send_text",
+                             {'msg': msg, 'msg_source': 'zmw_heating', 'msg_reason': 'heating_state'})
         except RuntimeError as ex:
-            log.warning("Can't send Telegram notification '%s': %s", msg, ex)
+            log.warning("Can't send SMS notification '%s': %s", msg, ex)
 
 service_runner(ZmwHeating)

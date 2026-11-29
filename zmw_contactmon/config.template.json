@@ -14,11 +14,10 @@
       "timeout_secs_comment": "If the sensor remains in non-normal state after this timeout, the 'timeout' aciton is executed",
       "timeout_secs": 300,
       "open": {
-        "telegram": {
-          "msg": "This message will be relied to the Telegram messaging server"
-        },
-        "whatsapp": {
-          "msg": "This message will be relied to the WA messaging server"
+        "sms": {
+          "msg": "This message will be sent over SMS (via ZmwSms)",
+          "msg_reason_comment": "Optional, defaults to contact_<event> (eg contact_open). ZmwSms picks the backend (Telegram, WhatsApp...) from it",
+          "msg_reason": "front_door_open"
         },
         "tts_announce": {
           "lang": "en",
@@ -33,7 +32,7 @@
         }
       },
       "timeout": {
-        "telegram": {
+        "sms": {
           "msg": "This message will be sent when the sensor reports open for too long"
         }
       }

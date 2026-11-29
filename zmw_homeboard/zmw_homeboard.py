@@ -442,7 +442,7 @@ class ZmwHomeboard(ZmwMqttService):
         """Send what ZmwSpeechToText understood of one of our recordings back to the homeboard that recorded it,
         and store it in the recording's metadata, for the wake word page.
 
-        Every transcription is announced to everyone (Telegram voice messages too), so it's ours if its file is
+        Every transcription is announced to everyone (SMS voice messages too), so it's ours if its file is
         a recording in wakeword_dir: those names are unique, so the path says which one it is, and its metadata
         who asked. Requests in flight don't share anything else, so any number of them can be.
         """

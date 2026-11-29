@@ -19,8 +19,8 @@ class TestTransitionExecutor:
         self.actions = {
             'Sensor1': {
                 'open': {
-                    'telegram': {'msg': 'Door opened'},
-                    'whatsapp': {'msg': 'WA message'}
+                    'sms': {'msg': 'Door opened'},
+                    'tts_announce': {'msg': 'Door is open', 'lang': 'en'}
                 },
                 'close': {
                     'tts_announce': {'msg': 'Door closed', 'lang': 'en'},
@@ -36,24 +36,25 @@ class TestTransitionExecutor:
             self.actions
         )
 
-    def test_telegram_action_executes(self):
-        """Test telegram action calls message_svc with correct params"""
+    def test_sms_action_executes(self):
+        """Test sms action calls message_svc with correct params"""
         self.executor.on_transition('Sensor1', 'open')
 
         self.svc_mgr.message_svc.assert_any_call(
-            'ZmwTelegram',
+            'ZmwSms',
             'send_text',
-            {'msg': 'Door opened'}
+            {'msg': 'Door opened', 'msg_source': 'zmw_contactmon', 'msg_reason': 'contact_open'}
         )
 
-    def test_whatsapp_action_executes(self):
-        """Test whatsapp action calls message_svc with correct params"""
+    def test_sms_action_uses_configured_reason(self):
+        """Test sms action uses msg_reason from its config"""
+        self.executor._actions['Sensor1']['open']['sms']['msg_reason'] = 'front_door_open'
         self.executor.on_transition('Sensor1', 'open')
 
         self.svc_mgr.message_svc.assert_any_call(
-            'ZmwWhatsapp',
+            'ZmwSms',
             'send_text',
-            {'msg': 'WA message'}
+            {'msg': 'Door opened', 'msg_source': 'zmw_contactmon', 'msg_reason': 'front_door_open'}
         )
 
     def test_tts_announce_action_executes(self):
@@ -81,35 +82,21 @@ class TestTransitionExecutor:
         self.executor.on_transition('Sensor1', 'open')
 
         assert self.svc_mgr.message_svc.call_count == 2
-        calls = [call[0] for call in self.svc_mgr.message_svc.call_args_list]
-        assert ('ZmwTelegram', 'send_text', {'msg': 'Door opened'}) in calls
-        assert ('ZmwWhatsapp', 'send_text', {'msg': 'WA message'}) in calls
+        svcs = [call[0][0] for call in self.svc_mgr.message_svc.call_args_list]
+        assert sorted(svcs) == ['ZmwSms', 'ZmwSpeakerAnnounce']
 
-    def test_telegram_skipped_when_skipping_sms(self):
-        """Test telegram action NOT invoked when skipping_sms is True"""
+    def test_sms_skipped_when_skipping_sms(self):
+        """Test sms action NOT invoked when skipping_sms is True"""
         self.executor._skipping_sms = True
 
         self.executor.on_transition('Sensor1', 'open')
 
-        # Should not call telegram service
-        telegram_calls = [
+        # Should not call the SMS service
+        sms_calls = [
             call for call in self.svc_mgr.message_svc.call_args_list
-            if call[0][0] == 'ZmwTelegram'
+            if call[0][0] == 'ZmwSms'
         ]
-        assert len(telegram_calls) == 0
-
-    def test_whatsapp_skipped_when_skipping_sms(self):
-        """Test whatsapp action NOT invoked when skipping_sms is True"""
-        self.executor._skipping_sms = True
-
-        self.executor.on_transition('Sensor1', 'open')
-
-        # Should not call whatsapp service
-        whatsapp_calls = [
-            call for call in self.svc_mgr.message_svc.call_args_list
-            if call[0][0] == 'ZmwWhatsapp'
-        ]
-        assert len(whatsapp_calls) == 0
+        assert len(sms_calls) == 0
 
     def test_tts_announce_skipped_when_skipping_chime(self):
         """Test tts_announce action NOT invoked when skipping_chime is True"""
@@ -297,16 +284,16 @@ class TestTransitionExecutor:
 
     def test_on_transition_empty_action_config(self):
         """Test on_transition with empty action config"""
-        self.executor._actions['Sensor1']['open']['telegram'] = None
+        self.executor._actions['Sensor1']['open']['sms'] = None
 
         self.executor.on_transition('Sensor1', 'open')
 
-        # Should skip None config but still execute whatsapp
-        whatsapp_calls = [
+        # Should skip None config but still execute the announcement
+        tts_calls = [
             call for call in self.svc_mgr.message_svc.call_args_list
-            if call[0][0] == 'ZmwWhatsapp'
+            if call[0][0] == 'ZmwSpeakerAnnounce'
         ]
-        assert len(whatsapp_calls) == 1
+        assert len(tts_calls) == 1
 
     def test_config_validation_min_greater_than_default(self):
         """Test config validation fails when min > default"""
@@ -366,7 +353,7 @@ class TestChimeOverride:
         self.actions = {
             'Sensor1': {
                 'open': {
-                    'telegram': {'msg': 'Door opened'},
+                    'sms': {'msg': 'Door opened'},
                 },
                 'close': {
                     'sound_asset_announce': {'public_www': 'http://example.com/sound.mp3'}

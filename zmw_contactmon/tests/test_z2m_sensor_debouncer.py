@@ -15,12 +15,12 @@ class TestZ2mContactSensorDebouncer:
         self.actions_on_sensor_change = {
             'Sensor1': {
                 'normal_state': False,
-                'open': {'telegram': {'msg': 'Door opened'}},
-                'close': {'telegram': {'msg': 'Door closed'}}
+                'open': {'sms': {'msg': 'Door opened'}},
+                'close': {'sms': {'msg': 'Door closed'}}
             },
             'Sensor2': {
                 'normal_state': True,
-                'timeout': {'telegram': {'msg': 'Timeout'}}
+                'timeout': {'sms': {'msg': 'Timeout'}}
             }
         }
         self.callback = Mock()

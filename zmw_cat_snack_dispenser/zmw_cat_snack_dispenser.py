@@ -19,7 +19,7 @@ log = build_logger("ZmwCatSnackDispenser")
 
 class ZmwCatSnackDispenser(ZmwMqttService):
     def __init__(self, cfg, www, sched):
-        super().__init__(cfg, svc_topic="zmw_cat_snack_dispenser", scheduler=sched, svc_deps=["ZmwTelegram"])
+        super().__init__(cfg, svc_topic="zmw_cat_snack_dispenser", scheduler=sched, svc_deps=["ZmwSms"])
         self._z2m_cat_feeder_name = cfg["z2m_cat_feeder"]
         self._schedule_tolerance_secs = cfg["schedule_tolerance_secs"]
 
@@ -78,9 +78,9 @@ class ZmwCatSnackDispenser(ZmwMqttService):
             "meta": self.get_service_meta(),
             # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
             # Reads: feeder state changes, /dispensecatsnacks command.
-            "reads_mqtt_topic": ["zigbee2mqtt", "zmw_telegram"],
-            # Writes: dispense + config enforcement on the feeder, Telegram notifications.
-            "writes_mqtt_topic": ["zigbee2mqtt", "zmw_telegram"],
+            "reads_mqtt_topic": ["zigbee2mqtt", "zmw_sms"],
+            # Writes: dispense + config enforcement on the feeder, SMS notifications.
+            "writes_mqtt_topic": ["zigbee2mqtt", "zmw_sms"],
             "commands": {
                 "feed_now": {
                     "description": "Dispense food. Response on feed_now_reply",
@@ -107,7 +107,7 @@ class ZmwCatSnackDispenser(ZmwMqttService):
                 "get_history_reply": {
                     "description": "Dispensing list",
                     "payload": [{"dispense_event_id?": "int", "time_requested": "ISO timestamp",
-                                 "source": "schedule|telegram|WWW|...", "portions_dispensed?": "int",
+                                 "source": "schedule|SMS|WWW|...", "portions_dispensed?": "int",
                                  "weight_dispensed?": "int", "unit_acknowledged": "bool", "error?": "string"}]
                 },
                 "get_schedule_reply": {
@@ -127,9 +127,9 @@ class ZmwCatSnackDispenser(ZmwMqttService):
         return []
 
     def on_service_came_up(self, service_name):
-        if service_name != "ZmwTelegram":
+        if service_name != "ZmwSms":
             return
-        self.message_svc("ZmwTelegram",
+        self.message_svc("ZmwSms",
                          "register_command", {'cmd': 'dispensecatsnacks', 'descr': 'Feed the cat'})
 
     def on_service_received_message(self, subtopic, payload):
@@ -158,9 +158,9 @@ class ZmwCatSnackDispenser(ZmwMqttService):
             case _:
                 log.warning("Ignoring unknown message '%s'", subtopic)
 
-    def on_dep_published_message(self, svc_name, subtopic, payload):  # pylint: disable=unused-argument
-        if svc_name == 'ZmwTelegram' and subtopic.startswith("on_command/dispensecatsnacks"):
-            self.feed_now(source="Telegram")
+    def on_dep_published_message(self, svc_name, subtopic, payload):
+        if svc_name == 'ZmwSms' and subtopic.startswith("on_command/dispensecatsnacks"):
+            self.feed_now(source="SMS")
 
     ### Z2M behaviour ###
     def _on_z2m_network_discovery(self, _is_first_discovery, known_things):

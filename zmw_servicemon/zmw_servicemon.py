@@ -35,7 +35,7 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
         # Store list of systemd services to monitor from config
         self._systemd_services = cfg.get('systemd_services', [])
 
-        # Services whose errors are still captured and shown in www, but never sent to Telegram
+        # Services whose errors are still captured and shown in www, but never sent over SMS
         self._telegram_ignore_services = {
             svc.removesuffix('.service') for svc in cfg.get('telegram_ignore_services', [])}
 
@@ -193,7 +193,8 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
 
         # Bypass service discovery. Because we monitor other services, we don't keep a map of service=>mqtt_topics.
         # I should fix this, but for now this hack will do.
-        self.broadcast(f"zmw_telegram/send_text", {'msg': combined_msg, 'topic': 'system error'})
+        self.broadcast("zmw_sms/send_text",
+                       {'msg': combined_msg, 'msg_source': 'zmw_servicemon', 'msg_reason': 'system error'})
 
     def stop(self):
         """Stop the service and journal monitor"""

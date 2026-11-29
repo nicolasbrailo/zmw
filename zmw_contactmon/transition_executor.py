@@ -148,10 +148,8 @@ class TransitionExecutor:
                 log.warning("Action %s.%s is empty, is the config OK?", sensor_name, action)
                 continue
             match act:
-                case 'telegram':
-                    self._telegram(sensor_name, cfg)
-                case 'whatsapp':
-                    self._whatsapp(sensor_name, cfg)
+                case 'sms':
+                    self._send_sms(sensor_name, action, cfg)
                 case 'tts_announce':
                     self._tts_announce(sensor_name, cfg)
                 case 'sound_asset_announce':
@@ -159,19 +157,14 @@ class TransitionExecutor:
                 case _:
                     log.error("Requested invalid action %s.%s", sensor_name, act)
 
-    def _telegram(self, sensor_name, cfg):
+    def _send_sms(self, sensor_name, action, cfg):
         if self._skipping_sms:
-            log.info("Skipping SMS: Sensor %s would Telegram '%s'", sensor_name, cfg)
+            log.info("Skipping SMS: Sensor %s would SMS '%s'", sensor_name, cfg)
             return
-        log.debug("Sensor %s Telegram's '%s'", sensor_name, cfg)
-        self._svc_mgr.message_svc("ZmwTelegram", "send_text", {'msg': cfg['msg']})
-
-    def _whatsapp(self, sensor_name, cfg):
-        if self._skipping_sms:
-            log.info("Skipping SMS: Sensor %s would WA '%s'", sensor_name, cfg)
-            return
-        log.debug("Sensor %s WA's '%s'", sensor_name, cfg)
-        self._svc_mgr.message_svc("ZmwWhatsapp", "send_text", {'msg': cfg['msg']})
+        log.debug("Sensor %s SMS's '%s'", sensor_name, cfg)
+        self._svc_mgr.message_svc("ZmwSms", "send_text", {
+            'msg': cfg['msg'], 'msg_source': 'zmw_contactmon',
+            'msg_reason': cfg.get('msg_reason', f'contact_{action}')})
 
     def _tts_announce(self, sensor_name, cfg):
         if self._skipping_chime:

@@ -16,11 +16,11 @@ class TestTimeoutMonitor:
             'Sensor1': {
                 'normal_state': False,
                 'timeout_secs': 300,
-                'timeout': {'telegram': {'msg': 'Timeout'}}
+                'timeout': {'sms': {'msg': 'Timeout'}}
             },
             'Sensor2': {
                 'normal_state': True,
-                'open': {'telegram': {'msg': 'Door opened'}}
+                'open': {'sms': {'msg': 'Door opened'}}
                 # No timeout_secs
             }
         }
@@ -255,7 +255,7 @@ class TestTimeoutMonitor:
         self.monitor._actions_on_sensor_change['Sensor3'] = {
             'normal_state': False,
             'timeout_secs': 150,
-            'timeout': {'telegram': {'msg': 'Timeout'}}
+            'timeout': {'sms': {'msg': 'Timeout'}}
         }
         thing3 = self._create_thing('Sensor3')
 

@@ -8,7 +8,7 @@ Connects to each robot, exposes its state, stats, settings and schedule, and sta
 
 ## Monitoring
 
-Problems are sent over Telegram (via ZmwTelegram), and shown as service alerts (`/svc_alerts`) while they last:
+Problems are sent via ZmwSms (`msg_reason` `roomba_mission`), and shown as service alerts (`/svc_alerts`) while they last:
 
 - Scheduled runs: 2 minutes after a scheduled run was due, check the robot is cleaning. For the robot's own
   schedule, uses the robot's timezone, and its last known schedule if it's offline. The alert clears when the robot

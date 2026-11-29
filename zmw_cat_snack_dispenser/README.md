@@ -1,6 +1,6 @@
 # ZmwCatSnackDispenser
 
-Manages an Aqara ZNCWWSQ01LM (aqara.feeder.acn001) cat food dispenser via Zigbee2MQTT. Handles feeding schedules, monitors dispense events, and sends Telegram notifications on success, failure, or missed feedings.
+Manages an Aqara ZNCWWSQ01LM (aqara.feeder.acn001) cat food dispenser via Zigbee2MQTT. Handles feeding schedules, monitors dispense events, and sends SMS notifications on success, failure, or missed feedings.
 
 ![](README_screenshot.png)
 
@@ -8,7 +8,7 @@ Manages an Aqara ZNCWWSQ01LM (aqara.feeder.acn001) cat food dispenser via Zigbee
 
 The service uploads a feeding schedule to the Zigbee-connected dispenser unit, then monitors that the unit actually dispenses food at the scheduled times. If the unit misses a scheduled feeding (within a configurable tolerance), the service triggers an emergency remote dispense and sends an alert.
 
-Dispense events are tracked regardless of source: scheduled, manual (button press on the unit), remote (Zigbee command), or requested via WWW/Telegram. Each event is logged in a rolling history with request/acknowledgement timestamps and portion counts.
+Dispense events are tracked regardless of source: scheduled, manual (button press on the unit), remote (Zigbee command), or requested via WWW/SMS. Each event is logged in a rolling history with request/acknowledgement timestamps and portion counts.
 
 ## Configuration
 
@@ -17,10 +17,10 @@ Dispense events are tracked regardless of source: scheduled, manual (button pres
 | `z2m_cat_feeder` | Zigbee2MQTT friendly name of the cat feeder device |
 | `schedule_tolerance_secs` | Seconds to wait after a scheduled feeding before declaring it missed and triggering emergency dispense |
 | `feeding_schedule` | List of schedule entries, each with `days`, `hour`, `minute`, `serving_size` |
-| `telegram_on_error` | Send a Telegram message when a dispense event fails |
-| `telegram_on_success` | Send a Telegram message on every successful dispense |
-| `telegram_day_summary` | Send a daily summary after the last scheduled feeding |
-| `telegram_summary_delay_minutes` | Minutes after last scheduled feeding to send the daily summary (default 5) |
+| `sms_on_error` | Send an SMS when a dispense event fails |
+| `sms_on_success` | Send an SMS on every successful dispense |
+| `sms_day_summary` | Send a daily summary after the last scheduled feeding |
+| `sms_summary_delay_minutes` | Minutes after last scheduled feeding to send the daily summary (default 5) |
 
 ### Schedule entry format
 
@@ -40,12 +40,13 @@ Valid `days` values: `everyday`, `workdays`, `weekend`, `mon`, `tue`, `wed`, `th
 | `/feed_schedule` | GET | JSON array of the current feeding schedule |
 | `/save_schedule` | PUT | Upload a new feeding schedule (JSON body). Validates and writes to config.json; service restarts automatically |
 
-## Telegram Integration
+## SMS Integration
 
-On startup, registers a `/dispensecatsnacks` bot command with ZmwTelegram. Sends notifications for:
-- Successful dispense events (if `telegram_on_success` is enabled)
-- Failed or missed dispense events (if `telegram_on_error` is enabled)
-- Daily feeding summary (if `telegram_day_summary` is enabled)
+On startup, registers a `/dispensecatsnacks` bot command with ZmwSms. Sends SMS notifications (`msg_source`
+`zmw_cat_snack_dispenser`) for:
+- Successful dispense events (if `sms_on_success` is enabled), reason `cat_snack_dispensed`
+- Failed or missed dispense events (if `sms_on_error` is enabled), reason `cat_snack_error`
+- Daily feeding summary (if `sms_day_summary` is enabled), reason `cat_snack_summary`
 
 ## Config Enforcement
 
@@ -103,7 +104,7 @@ Result of feed_now
 
 Dispensing list
 
-Payload: `[{'dispense_event_id?': 'int', 'time_requested': 'ISO timestamp', 'source': 'schedule|telegram|WWW|...', 'portions_dispensed?': 'int', 'weight_dispensed?': 'int', 'unit_acknowledged': 'bool', 'error?': 'string'}]`
+Payload: `[{'dispense_event_id?': 'int', 'time_requested': 'ISO timestamp', 'source': 'schedule|SMS|WWW|...', 'portions_dispensed?': 'int', 'weight_dispensed?': 'int', 'unit_acknowledged': 'bool', 'error?': 'string'}]`
 
 #### `get_schedule_reply`
 

@@ -24,7 +24,7 @@ class ZmwDoorman(ZmwMqttService):
 
     def __init__(self, cfg, www, sched):
         super().__init__(cfg, "zmw_doorman", scheduler=sched,
-                         svc_deps=['ZmwSpeakerAnnounce', 'ZmwWhatsapp', 'ZmwTelegram',
+                         svc_deps=['ZmwSpeakerAnnounce', 'ZmwSms',
                                    'ZmwReolinkCams', 'ZmwContactmon', 'ZmwUnifiClientmon', 'ZmwVisitorDetect'])
         self._cfg = cfg
         self._sched = sched
@@ -35,9 +35,11 @@ class ZmwDoorman(ZmwMqttService):
         _ = self._cfg["doorbell_cam_alias"]
         _ = self._cfg["relay_raw_cam_events"]
 
-        self._waiting_on_telegram_snap = None
+        self._waiting_on_snap_request = None
+        # msg_id of the SMS that requested the snap, to send the snap back as a reply to it
+        self._snap_request_msg_id = None
         self._snap_request_timeout_secs = 5
-        self._telegram_cmd_door_snap = 'door_snap'
+        self._cmd_door_snap = 'door_snap'
 
         self._presence_correlation_window = cfg.get('presence_correlation_window_secs', 60)
         self._last_user_arrived = {}   # {user: timestamp}
@@ -58,12 +60,12 @@ class ZmwDoorman(ZmwMqttService):
         self._contactmon_state = None
         self._last_motion_detected_time = 0
 
-        # Forward ZmwVisitorDetect's events to WA, instead of the raw camera events. They should be less noisy and
+        # Forward ZmwVisitorDetect's events over SMS, instead of the raw camera events. They should be less noisy and
         # with some luck contain face identification.
         self._visitor_notifier = VisitorNotifier(
-            cfg, lambda path, text: self.message_svc("ZmwWhatsapp", "send_photo", {'path': path, 'msg': text}),
+            cfg, lambda path, text: self._send_sms(path, text, 'door_visitor'),
             self._schedule, lambda session_id, text: self._door_stats.record_visitor(text, session_id),
-            send_new_visitor=self._send_telegram)
+            send_new_visitor=lambda path, text: self._send_sms(path, text, 'door_new_visitor'))
 
         # Snap paths come over MQTT, and we serve files from their dir: only accept those in allowed_paths
         self._snaps_allowlist = PathAllowlist(cfg, "snapshots")
@@ -90,15 +92,15 @@ class ZmwDoorman(ZmwMqttService):
     def get_mqtt_description(self):
         return {
             "description": "Door+doorbell manager. Orchestrates door events from a Reolink camera and contact sensor. "\
-                           "Plays announcement, sends photos via WhatsApp/Telegram (visitors at the door, with their "\
+                           "Plays announcement, sends photos over SMS (visitors at the door, with their "\
                            "face when ZmwVisitorDetect has one), manages door-open lights scene",
             "meta": self.get_service_meta(),
             # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Reads: doorbell/motion/snap events, contact reports, Telegram commands, people/faces at the door.
-            "reads_mqtt_topic": ["zmw_reolink_cams", "zmw_contactmon", "zmw_telegram", "zmw_visitor_detect"],
-            # Writes: requests snaps/state, then pushes notifications out.
+            # Reads: doorbell/motion/snap events, contact reports, SMS commands, people/faces at the door.
+            "reads_mqtt_topic": ["zmw_reolink_cams", "zmw_contactmon", "zmw_sms", "zmw_visitor_detect"],
+            # Writes: requests snaps/state, then pushes SMS notifications out.
             "writes_mqtt_topic": ["zmw_reolink_cams", "zmw_contactmon",
-                                  "zmw_speaker_announce", "zmw_whatsapp", "zmw_telegram"],
+                                  "zmw_speaker_announce", "zmw_sms"],
             "commands": {
                 "get_stats": {
                     "description": "List of events: doorbell presses, motion, door open, visitors notified. Response on get_stats_reply",
@@ -198,9 +200,9 @@ class ZmwDoorman(ZmwMqttService):
         return [self._doorbell_cam_error] if self._doorbell_cam_error else []
 
     def on_service_came_up(self, service_name):
-        if service_name == "ZmwTelegram":
-            self.message_svc("ZmwTelegram", "register_command",
-                             {'cmd': self._telegram_cmd_door_snap,
+        if service_name == "ZmwSms":
+            self.message_svc("ZmwSms", "register_command",
+                             {'cmd': self._cmd_door_snap,
                               'descr': 'Take and send a doorbell cam picture'})
         if service_name == "ZmwReolinkCams":
             # Check our cam exists. Delay the request: our subscription to the service may not be ready yet,
@@ -233,11 +235,9 @@ class ZmwDoorman(ZmwMqttService):
                     self.on_contact_report(subtopic, msg)
             case 'ZmwSpeakerAnnounce':
                 pass
-            case 'ZmwWhatsapp':
-                pass
-            case 'ZmwTelegram':
+            case 'ZmwSms':
                 if subtopic.startswith("on_command/"):
-                    self.on_telegram_cmd(subtopic[len("on_command/"):], msg)
+                    self.on_sms_cmd(subtopic[len("on_command/"):], msg)
             case 'ZmwReolinkCams':
                 if subtopic == "ls_cams_reply":
                     self._check_doorbell_cam_exists(msg)
@@ -329,16 +329,17 @@ class ZmwDoorman(ZmwMqttService):
                 self._last_door_open = None
                 return
 
-    def on_telegram_cmd(self, cmd, _msg):
-        """Handle Telegram commands."""
-        if cmd == self._telegram_cmd_door_snap:
-            log.info("User requested doorbell snap over Telegram, requesting snap from camera")
-            if self._waiting_on_telegram_snap is not None:
+    def on_sms_cmd(self, cmd, msg):
+        """Handle SMS commands."""
+        if cmd == self._cmd_door_snap:
+            log.info("User requested doorbell snap over SMS, requesting snap from camera")
+            if self._waiting_on_snap_request is not None:
                 log.warning(
                     "A snap request is in progress. Requesting new snap. "
                     "First snap to arrive will be sent, others will be ignored."
                 )
-            self._waiting_on_telegram_snap = time.time()
+            self._waiting_on_snap_request = time.time()
+            self._snap_request_msg_id = msg.get('msg_id')
             self.message_svc("ZmwReolinkCams", "snap", {"cam_alias": self._cfg["doorbell_cam_alias"]})
 
     def _allowed_snap(self, snap_path):
@@ -358,22 +359,24 @@ class ZmwDoorman(ZmwMqttService):
         self._update_snap_directory(snap_path)
         self._door_stats.record_snap(snap_path)
 
-        if self._waiting_on_telegram_snap is None:
-            log.debug("Received snap_ready command but it wasn't a Telegram request, will not send overt msg")
+        if self._waiting_on_snap_request is None:
+            log.debug("Received snap_ready command but it wasn't an SMS request, will not send over msg")
             return
 
-        snap_rq_t = time.time() - self._waiting_on_telegram_snap
+        snap_rq_t = time.time() - self._waiting_on_snap_request
         if snap_rq_t >= self._snap_request_timeout_secs:
             log.warning(
                 "Snap was requested %d seconds ago, ignoring (max timeout %d)",
                 snap_rq_t, self._snap_request_timeout_secs
             )
-            self._waiting_on_telegram_snap = None
+            self._waiting_on_snap_request = None
             return
 
-        log.info("Received camera snap, sending over Telegram")
-        self.message_svc("ZmwTelegram", "send_photo", {'path': snap_path})
-        self._waiting_on_telegram_snap = None
+        log.info("Received camera snap, sending over SMS")
+        self.message_svc("ZmwSms", "send_photo", {
+            'path': snap_path, 'msg_source': 'zmw_doorman', 'msg_reason': 'door_snap',
+            'in_reply_to': self._snap_request_msg_id})
+        self._waiting_on_snap_request = None
 
     def on_doorbell_ring(self, msg):
         """Handle the doorbell press as soon as it happens, before the camera has a snapshot."""
@@ -400,10 +403,7 @@ class ZmwDoorman(ZmwMqttService):
             log.warning("Doorbell button pressed but no snap available")
         else:
             log.info("Send visitor snap from doorbell camera")
-            self.message_svc("ZmwWhatsapp", "send_photo",
-                             {'path': snap_path, 'msg': "RING!"})
-            self.message_svc("ZmwTelegram", "send_photo",
-                             {'path': snap_path, 'msg': "RING!"})
+            self._send_sms(snap_path, "RING!", 'doorbell')
 
     def on_door_motion_detected(self, msg):
         """Handle door motion detection event."""
@@ -432,11 +432,10 @@ class ZmwDoorman(ZmwMqttService):
             return
 
         if snap_path is None:
-            log.warning("Door reports motion, but there's no snap to send over WA")
+            log.warning("Door reports motion, but there's no snap to send over SMS")
             return
-        log.info("Door reports motion! Sending snap over WA")
-        self.message_svc("ZmwWhatsapp", "send_photo",
-                         {'path': snap_path, 'msg': "Motion detected"})
+        log.info("Door reports motion! Sending snap over SMS")
+        self._send_sms(snap_path, "Motion detected", 'door_motion')
 
     def on_door_motion_cleared(self):
         """Handle door motion cleared event."""
@@ -450,12 +449,13 @@ class ZmwDoorman(ZmwMqttService):
         self._door_stats.record_motion_end()
         self.publish_own_svc_message("on_motion_cleared", {})
 
-    def _send_telegram(self, path, text):
+    def _send_sms(self, path, text, reason):
         """A photo with a caption, or only the text if there's no photo."""
+        payload = {'msg': text, 'msg_source': 'zmw_doorman', 'msg_reason': reason}
         if path:
-            self.message_svc("ZmwTelegram", "send_photo", {'path': path, 'msg': text})
+            self.message_svc("ZmwSms", "send_photo", {**payload, 'path': path})
         else:
-            self.message_svc("ZmwTelegram", "send_text", {'msg': text})
+            self.message_svc("ZmwSms", "send_text", payload)
 
     def _schedule(self, delay_secs, callback):
         """Runs callback in delay_secs; returns a function that cancels it."""

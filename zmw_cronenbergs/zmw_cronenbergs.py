@@ -29,7 +29,7 @@ class ZmwCronenbergs(ZmwMqttService):
     """
 
     def __init__(self, cfg, www, sched):
-        super().__init__(cfg, "zmw_cronenbergs", sched, svc_deps=['ZmwTelegram', 'ZmwSpeakerAnnounce'])
+        super().__init__(cfg, "zmw_cronenbergs", sched, svc_deps=['ZmwSms', 'ZmwSpeakerAnnounce'])
         self._z2m = Z2MProxy(cfg, self, sched)
         self._z2mw = Z2Mwebservice(www, self._z2m)
 
@@ -203,13 +203,13 @@ class ZmwCronenbergs(ZmwMqttService):
     def get_mqtt_description(self):
         return {
             "description": "Scheduled home automation cron jobs. Has scheduled lights-off, vacation mode (simulates occupancy), "\
-                           "scheduled TTS speaker announcements, weekly low-battery Telegram alerts.",
+                           "scheduled TTS speaker announcements, weekly low-battery SMS alerts.",
             "meta": self.get_service_meta(),
             # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
             # Reads: light state, to decide what the scheduled jobs should toggle.
             "reads_mqtt_topic": ["zigbee2mqtt"],
             # Writes: scheduled jobs drive lights and send notifications.
-            "writes_mqtt_topic": ["zigbee2mqtt", "zmw_telegram", "zmw_speaker_announce"],
+            "writes_mqtt_topic": ["zigbee2mqtt", "zmw_sms", "zmw_speaker_announce"],
             "commands": {
                 "get_stats": {
                     "description": "light check history, vacation mode, battery info. Response on get_stats_reply",
@@ -302,8 +302,12 @@ class ZmwCronenbergs(ZmwMqttService):
         turn_all_lights_off(self._z2m)
         names = ", ".join([l.name for l in lights_on])
         msg = f'Someone forgot the lights on. Will turn off {names}'
-        #self.message_svc("ZmwTelegram", "send_text", {'msg': msg})
+        #self._send_sms(msg, 'lights_left_on')
         log.info(msg)
+
+    def _send_sms(self, msg, reason):
+        self.message_svc("ZmwSms", "send_text",
+                         {'msg': msg, 'msg_source': 'zmw_cronenbergs', 'msg_reason': reason})
 
     def _check_low_battery(self):
         """
@@ -325,7 +329,7 @@ class ZmwCronenbergs(ZmwMqttService):
 
         msg_parts = [f"Low battery: {name} ({level}%)" for name, level in low_battery]
         msg = '\n'.join(msg_parts)
-        self.message_svc("ZmwTelegram", "send_text", {'msg': msg})
+        self._send_sms(msg, 'low_battery')
         log.info(f"Battery check notification sent: {msg}")
         return "OK"
 
@@ -337,7 +341,7 @@ class ZmwCronenbergs(ZmwMqttService):
             log.info("Vacation mode. Set brigthness=75 for %s", light.name)
             light.set_brightness_pct(75)
         self._z2m.broadcast_things(self._vacations_selected_lights)
-        self.message_svc("ZmwTelegram", "send_text", {'msg': "Home entering vacation mode: random lights on"})
+        self._send_sms("Home entering vacation mode: random lights on", 'vacation_mode')
         return {}
 
     def _vacations_mode_evening(self):
@@ -353,7 +357,7 @@ class ZmwCronenbergs(ZmwMqttService):
     def _vacations_mode_night(self):
         turn_all_lights_off(self._z2m)
         msg = f'Home going to sleep! Will turn off all lights. Night night.'
-        self.message_svc("ZmwTelegram", "send_text", {'msg': msg})
+        self._send_sms(msg, 'vacation_mode')
         log.info(msg)
         return {}
 

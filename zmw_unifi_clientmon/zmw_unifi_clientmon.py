@@ -21,7 +21,7 @@ from unknown_device_mon import UnknownDeviceMon
 
 log = build_logger("ZmwUnifiClientmon")
 
-_TELEGRAM_TRUST_CMD = "nettrust"
+_TRUST_CMD = "nettrust"
 _MAC_RE = re.compile(r'^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$')
 
 
@@ -29,7 +29,7 @@ class ZmwUnifiClientmon(ZmwMqttService):
     """ Monitor UniFi network for interesting device presence changes. """
 
     def __init__(self, cfg, www, _sched):
-        super().__init__(cfg, "zmw_unifi_clientmon", scheduler=_sched, svc_deps=['ZmwTelegram'])
+        super().__init__(cfg, "zmw_unifi_clientmon", scheduler=_sched, svc_deps=['ZmwSms'])
         self._unifi = UnifiClient(
             controller=cfg['unifi_controller'],
             username=cfg['unifi_username'],
@@ -65,10 +65,10 @@ class ZmwUnifiClientmon(ZmwMqttService):
             "description": "Monitors UniFi network, announces when devices join/leave.",
             "meta": self.get_service_meta(),
             # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Polls the UniFi controller; reads Telegram commands (trust a device).
-            "reads_mqtt_topic": ["zmw_telegram"],
-            # Writes: own topic, Telegram warnings for unknown devices.
-            "writes_mqtt_topic": ["zmw_telegram"],
+            # Polls the UniFi controller; reads SMS commands (trust a device).
+            "reads_mqtt_topic": ["zmw_sms"],
+            # Writes: own topic, SMS warnings for unknown devices.
+            "writes_mqtt_topic": ["zmw_sms"],
             "commands": {
                 "ls": {
                     "description": "List currently connected interesting clients",
@@ -196,18 +196,21 @@ class ZmwUnifiClientmon(ZmwMqttService):
             "device_hostname": device_id,
         })
 
-    def _send_telegram(self, msg):
+    def _send_sms(self, msg, reason, in_reply_to=None):
         try:
-            self.message_svc("ZmwTelegram", "send_text", {'msg': msg})
+            self.message_svc("ZmwSms", "send_text", {
+                'msg': msg, 'msg_source': 'zmw_unifi_clientmon', 'msg_reason': reason, 'in_reply_to': in_reply_to})
         except RuntimeError as ex:
-            log.warning("Can't send Telegram notification '%s': %s", msg, ex)
+            log.warning("Can't send SMS notification '%s': %s", msg, ex)
 
     def _on_unknown_device_joined(self, mac, info):
-        self._send_telegram(
+        self._send_sms(
             f"Unknown device joined the network: {info['hostname']} ({mac}) {info['ip']}. "
-            f"Reply /{_TELEGRAM_TRUST_CMD} <reason> to trust it.")
+            f"Reply /{_TRUST_CMD} <reason> to trust it.", 'unknown_device')
 
-    def _on_telegram_trust_cmd(self, msg):
+    def _on_trust_cmd(self, msg):
+        def reply_sms(text):
+            self._send_sms(text, 'nettrust_reply', in_reply_to=msg.get('msg_id'))
         args = msg.get('cmd_args') or []
         if args and _MAC_RE.match(args[0]):
             mac = args[0].lower().replace('-', ':')
@@ -215,31 +218,31 @@ class ZmwUnifiClientmon(ZmwMqttService):
         else:
             mac = self._unknown_device_mon.last_unknown_mac
             if mac is None:
-                self._send_telegram(f"No unknown device seen recently. Use /{_TELEGRAM_TRUST_CMD} <mac> <reason>")
+                reply_sms(f"No unknown device seen recently. Use /{_TRUST_CMD} <mac> <reason>")
                 return
 
         reason = ' '.join(args).strip()
         if not reason:
-            self._send_telegram(f"Need a reason to trust {mac}: /{_TELEGRAM_TRUST_CMD} [mac] <reason>")
+            reply_sms(f"Need a reason to trust {mac}: /{_TRUST_CMD} [mac] <reason>")
             return
 
         self._unknown_device_mon.set_trusted(mac, True, reason)
         info = self._unifi.all_clients.get(mac)
         hostname = info["hostname"] if info else mac
-        log.info("Device %s (%s) marked as trusted over Telegram: %s", hostname, mac, reason)
-        self._send_telegram(f"Device {hostname} ({mac}) is now trusted. Reason: {reason}")
+        log.info("Device %s (%s) marked as trusted over SMS: %s", hostname, mac, reason)
+        reply_sms(f"Device {hostname} ({mac}) is now trusted. Reason: {reason}")
 
     def on_service_came_up(self, service_name):
-        if service_name == "ZmwTelegram":
-            self.message_svc("ZmwTelegram", "register_command",
-                             {'cmd': _TELEGRAM_TRUST_CMD,
+        if service_name == "ZmwSms":
+            self.message_svc("ZmwSms", "register_command",
+                             {'cmd': _TRUST_CMD,
                               'descr': 'Trust a network device: [mac] <reason>. Defaults to last unknown device'})
 
     def on_dep_published_message(self, svc_name, subtopic, msg):
         match svc_name:
-            case 'ZmwTelegram':
-                if subtopic.startswith(f"on_command/{_TELEGRAM_TRUST_CMD}"):
-                    self._on_telegram_trust_cmd(msg)
+            case 'ZmwSms':
+                if subtopic.startswith(f"on_command/{_TRUST_CMD}"):
+                    self._on_trust_cmd(msg)
 
     def on_service_received_message(self, subtopic, payload):
         if subtopic.endswith('_reply'):

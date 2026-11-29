@@ -98,6 +98,7 @@ flowchart LR
     zmw_reolink_cams["ZmwReolinkCams<br/><code>zmw_reolink_cams</code>"]
     zmw_sensormon["ZmwSensormon<br/><code>zmw_sensormon</code>"]
     zmw_shelly_plug["ZmwShellyPlug<br/><code>zmw_shelly_plug</code>"]
+    zmw_sms["ZmwSms<br/><code>zmw_sms</code>"]
     zmw_sonos_ctrl["ZmwSonosCtrl<br/><code>zmw_sonos_ctrl</code>"]
     zmw_speaker_announce["ZmwSpeakerAnnounce<br/><code>zmw_speaker_announce</code>"]
     zmw_speech_to_text["ZmwSpeechToText<br/><code>zmw_speech_to_text</code>"]
@@ -111,24 +112,23 @@ flowchart LR
     zigbee2mqtt(["zigbee2mqtt<br/><i>Zigbee2MQTT daemon</i>"])
 
     zmw_cat_snack_dispenser <--> zigbee2mqtt
-    zmw_cat_snack_dispenser <--> zmw_telegram
+    zmw_cat_snack_dispenser <--> zmw_sms
     zigbee2mqtt --> zmw_contactmon
+    zmw_contactmon --> zmw_sms
     zmw_contactmon --> zmw_speaker_announce
-    zmw_contactmon --> zmw_telegram
-    zmw_contactmon --> zmw_whatsapp
     zmw_cronenbergs <-.-> zigbee2mqtt
+    zmw_cronenbergs -.-> zmw_sms
     zmw_cronenbergs -.-> zmw_speaker_announce
-    zmw_cronenbergs -.-> zmw_telegram
     zmw_doorman <--> zmw_contactmon
     zmw_doorman <--> zmw_reolink_cams
+    zmw_doorman <--> zmw_sms
     zmw_doorman --> zmw_speaker_announce
-    zmw_doorman <--> zmw_telegram
     zmw_visitor_detect --> zmw_doorman
-    zmw_doorman --> zmw_whatsapp
     zmw_heating <--> zigbee2mqtt
-    zmw_heating <--> zmw_telegram
+    zmw_heating <--> zmw_sms
     zmw_doorman --> zmw_homeboard
     zmw_speaker_announce --> zmw_homeboard
+    zmw_speech_to_text --> zmw_homeboard
     zmw_lights <--> zigbee2mqtt
     zmw_sensormon <--> zigbee2mqtt
     zmw_homeboard --> zmw_sensormon
@@ -136,11 +136,12 @@ flowchart LR
     zmw_shelly_plug --> zmw_sensormon
     zmw_sonos_ctrl <--> zmw_spotify
     zmw_speaker_announce <--> zmw_homeboard
-    zmw_speaker_announce <--> zmw_telegram
+    zmw_speaker_announce <--> zmw_sms
     zmw_speaker_announce --> zmw_text_to_speech
-    zmw_telegram --> zmw_speech_to_text
+    zmw_sms --> zmw_speech_to_text
+    zmw_sucks --> zmw_sms
     zmw_sucks <--> zmw_unifi_clientmon
-    zmw_unifi_clientmon <--> zmw_telegram
+    zmw_unifi_clientmon <--> zmw_sms
     zmw_visitor_detect <--> zmw_reolink_cams
 
     class zigbee2mqtt external;
@@ -155,7 +156,7 @@ flowchart LR
 
 # ZmwCatSnackDispenser
 
-Manages an Aqara ZNCWWSQ01LM (aqara.feeder.acn001) cat food dispenser via Zigbee2MQTT. Handles feeding schedules, monitors dispense events, and sends Telegram notifications on success, failure, or missed feedings.
+Manages an Aqara ZNCWWSQ01LM (aqara.feeder.acn001) cat food dispenser via Zigbee2MQTT. Handles feeding schedules, monitors dispense events, and sends SMS notifications on success, failure, or missed feedings.
 
 ![](zmw_cat_snack_dispenser/README_screenshot.png)
 
@@ -163,7 +164,7 @@ Manages an Aqara ZNCWWSQ01LM (aqara.feeder.acn001) cat food dispenser via Zigbee
 
 The service uploads a feeding schedule to the Zigbee-connected dispenser unit, then monitors that the unit actually dispenses food at the scheduled times. If the unit misses a scheduled feeding (within a configurable tolerance), the service triggers an emergency remote dispense and sends an alert.
 
-Dispense events are tracked regardless of source: scheduled, manual (button press on the unit), remote (Zigbee command), or requested via WWW/Telegram. Each event is logged in a rolling history with request/acknowledgement timestamps and portion counts.
+Dispense events are tracked regardless of source: scheduled, manual (button press on the unit), remote (Zigbee command), or requested via WWW/SMS. Each event is logged in a rolling history with request/acknowledgement timestamps and portion counts.
 
 ## Configuration
 
@@ -172,10 +173,10 @@ Dispense events are tracked regardless of source: scheduled, manual (button pres
 | `z2m_cat_feeder` | Zigbee2MQTT friendly name of the cat feeder device |
 | `schedule_tolerance_secs` | Seconds to wait after a scheduled feeding before declaring it missed and triggering emergency dispense |
 | `feeding_schedule` | List of schedule entries, each with `days`, `hour`, `minute`, `serving_size` |
-| `telegram_on_error` | Send a Telegram message when a dispense event fails |
-| `telegram_on_success` | Send a Telegram message on every successful dispense |
-| `telegram_day_summary` | Send a daily summary after the last scheduled feeding |
-| `telegram_summary_delay_minutes` | Minutes after last scheduled feeding to send the daily summary (default 5) |
+| `sms_on_error` | Send an SMS when a dispense event fails |
+| `sms_on_success` | Send an SMS on every successful dispense |
+| `sms_day_summary` | Send a daily summary after the last scheduled feeding |
+| `sms_summary_delay_minutes` | Minutes after last scheduled feeding to send the daily summary (default 5) |
 
 ### Schedule entry format
 
@@ -195,12 +196,13 @@ Valid `days` values: `everyday`, `workdays`, `weekend`, `mon`, `tue`, `wed`, `th
 | `/feed_schedule` | GET | JSON array of the current feeding schedule |
 | `/save_schedule` | PUT | Upload a new feeding schedule (JSON body). Validates and writes to config.json; service restarts automatically |
 
-## Telegram Integration
+## SMS Integration
 
-On startup, registers a `/dispensecatsnacks` bot command with ZmwTelegram. Sends notifications for:
-- Successful dispense events (if `telegram_on_success` is enabled)
-- Failed or missed dispense events (if `telegram_on_error` is enabled)
-- Daily feeding summary (if `telegram_day_summary` is enabled)
+On startup, registers a `/dispensecatsnacks` bot command with ZmwSms. Sends SMS notifications (`msg_source`
+`zmw_cat_snack_dispenser`) for:
+- Successful dispense events (if `sms_on_success` is enabled), reason `cat_snack_dispensed`
+- Failed or missed dispense events (if `sms_on_error` is enabled), reason `cat_snack_error`
+- Daily feeding summary (if `sms_day_summary` is enabled), reason `cat_snack_summary`
 
 ## Config Enforcement
 
@@ -258,7 +260,7 @@ Result of feed_now
 
 Dispensing list
 
-Payload: `[{'dispense_event_id?': 'int', 'time_requested': 'ISO timestamp', 'source': 'schedule|telegram|WWW|...', 'portions_dispensed?': 'int', 'weight_dispensed?': 'int', 'unit_acknowledged': 'bool', 'error?': 'string'}]`
+Payload: `[{'dispense_event_id?': 'int', 'time_requested': 'ISO timestamp', 'source': 'schedule|SMS|WWW|...', 'portions_dispensed?': 'int', 'weight_dispensed?': 'int', 'unit_acknowledged': 'bool', 'error?': 'string'}]`
 
 #### `get_schedule_reply`
 
@@ -294,8 +296,7 @@ Each sensor in `actions` maps event types to action handlers:
 
 | Action | Description | Required params |
 |--------|-------------|-----------------|
-| `telegram` | Send a message via ZmwTelegram | `msg` |
-| `whatsapp` | Send a message via ZmwWhatsapp | `msg` |
+| `sms` | Send a short message (Telegram, WhatsApp...) via ZmwSms, with `msg_source` `zmw_contactmon` and `msg_reason` from the config (default `contact_<event>`, eg `contact_open`) | `msg`, `msg_reason?` |
 | `tts_announce` | Broadcast a TTS message via ZmwSpeakerAnnounce | `msg`, `lang` |
 | `sound_asset_announce` | Play a sound file via ZmwSpeakerAnnounce | `public_www` |
 
@@ -315,8 +316,7 @@ When `curfew_hour` is configured, a daily check runs at that time. Any sensor in
 ## Dependencies
 
 - `ZmwSpeakerAnnounce` - for TTS and sound asset announcements
-- `ZmwWhatsapp` - for WhatsApp notifications
-- `ZmwTelegram` - for Telegram notifications
+- `ZmwSms` - for SMS notifications (it picks Telegram, WhatsApp... from `msg_reason`)
 
 ## MQTT
 
@@ -400,7 +400,7 @@ Scheduled home automation service. Runs calendar-based cron jobs for lights, not
 - **Auto lights off**: At a configured day/time, checks if any lights were left on, turns them off, and logs the event. Useful for weekday mornings after everyone leaves the house.
 - **Vacation mode**: Simulates occupancy by turning random lights on in the late afternoon, dimming them in the evening, and shutting everything off at night.
 - **Speaker announcements**: Plays scheduled TTS announcements through speakers at configured times (e.g. daily reminders).
-- **Battery alerts**: Weekly check (Sundays at 10:00) for devices with battery below 30%, sends a Telegram notification listing them.
+- **Battery alerts**: Weekly check (Sundays at 10:00) for devices with battery below 30%, sends an SMS notification listing them (`msg_reason` `low_battery`).
 
 ## Configuration
 
@@ -427,7 +427,7 @@ Scheduled home automation service. Runs calendar-based cron jobs for lights, not
 
 ## Service Dependencies
 
-- **ZmwTelegram** - Used to send battery alert notifications and vacation mode status messages
+- **ZmwSms** - Used to send battery alert SMS notifications (`low_battery`) and vacation mode status SMS (`vacation_mode`)
 - **ZmwSpeakerAnnounce** - Used to play scheduled TTS announcements
 
 ![](zmw_cronenbergs/README_screenshot.png)
@@ -489,7 +489,7 @@ This service integrates with all other ZMW services running in the system to
 
 # ZmwDoorman
 
-Doorbell event handler and notification coordinator. Orchestrates door events from a Reolink camera and contact sensor, playing announcement sounds, sending photos via WhatsApp/Telegram, and managing a door-open lighting scene.
+Doorbell event handler and notification coordinator. Orchestrates door events from a Reolink camera and contact sensor, playing announcement sounds, sending photos over SMS, and managing a door-open lighting scene.
 
 ![](zmw_doorman/README_screenshot.png)
 
@@ -505,7 +505,7 @@ Doorbell event handler and notification coordinator. Orchestrates door events fr
 | `door_open_scene_timeout_secs` | Seconds before the door-open scene auto-expires |
 | `latlon` | `[lat, lon]` for sunrise/sunset calculation (door-open scene only activates when dark) |
 | `allowed_paths` | Dirs camera snapshots may come from; others are ignored |
-| `relay_raw_cam_events` | Also send the camera's motion snapshot to WhatsApp ("Motion detected", at most one every 2 minutes) for any motion, person or not: to be notified of all motion, or as a fallback when ZmwVisitorDetect isn't running |
+| `relay_raw_cam_events` | Also send the camera's motion snapshot over SMS (reason `door_motion`: "Motion detected", at most one every 2 minutes) for any motion, person or not: to be notified of all motion, or as a fallback when ZmwVisitorDetect isn't running |
 | `visitor_face_wait_secs` | After ZmwVisitorDetect reports a person, wait this long for a face before sending the person picture (see below) |
 | `visitor_notify_repeat_secs` | Don't notify the same person again within this time |
 | `visitor_notify_injected` | Also notify sessions from test clips injected into ZmwVisitorDetect |
@@ -513,11 +513,10 @@ Doorbell event handler and notification coordinator. Orchestrates door events fr
 ## Service Dependencies
 
 - **ZmwSpeakerAnnounce** -- plays doorbell chime sound
-- **ZmwWhatsapp** -- sends visitor/doorbell photos via WhatsApp
-- **ZmwTelegram** -- sends doorbell photos and new regular visitors via Telegram, handles `/door_snap` command
+- **ZmwSms** -- sends doorbell, motion and visitor photos over SMS, handles the `/door_snap` SMS command
 - **ZmwReolinkCams** -- provides camera snapshots, doorbell button press, and motion events
 - **ZmwContactmon** -- provides door contact sensor open/close events and chime control
-- **ZmwVisitorDetect** -- people and faces at the door, for the WhatsApp notifications
+- **ZmwVisitorDetect** -- people and faces at the door, for the visitor SMS notifications
 
 ## WWW Endpoints
 
@@ -539,7 +538,7 @@ When the door contact sensor reports the door opening and it is dark outside (ba
 
 ## Visitor notifications
 
-People at the door are sent to WhatsApp from ZmwVisitorDetect's events, one message per visit, preferably with a
+People at the door are sent over SMS (reason `door_visitor`) from ZmwVisitorDetect's events, one message per visit, preferably with a
 face (`visitor_notifier.py`). Camera motion alone is only sent with `relay_raw_cam_events`: most of it isn't a person.
 
 - After `on_person_detected`, wait `visitor_face_wait_secs` for a face. The service waits at most this time until
@@ -551,21 +550,32 @@ face (`visitor_notifier.py`). Camera motion alone is only sent with `relay_raw_c
   identified later).
 - The same person isn't notified again within `visitor_notify_repeat_secs`.
 - Pictures are large crops ZmwVisitorDetect writes to the services' shared scratch dir (its
-  `notification_img_dir`), which must be in ZmwWhatsapp's `allowed_paths`. If ZmwVisitorDetect is down, nothing
+  `notification_img_dir`), which must be in the `allowed_paths` of every backend ZmwSms may send them to. If ZmwVisitorDetect is down, nothing
   is sent (its missing dependency is alerted).
 
 Each message sent is recorded in the door history ("visitor" rows); its link opens that session in ZmwVisitorDetect's
 UI (`index.html#session=<id>`), with the visitor's crops and why they were (or weren't) identified.
 
-A newly discovered regular visitor (`on_new_frequent_visitor`) goes to Telegram, not WhatsApp: "New regular
+A newly discovered regular visitor (`on_new_frequent_visitor`) is sent over SMS with its own reason, `door_new_visitor`: "New regular
 visitor: Visitor 5, seen in 3 visits on 2 days", with one of their faces, so they can be named in
 ZmwVisitorDetect's `visitor_names`.
 
-The doorbell ring is separate: it still sends the camera snapshot ("RING!") to WhatsApp and Telegram.
+The doorbell ring is separate: it sends the camera snapshot over SMS ("RING!", reason `doorbell`).
 
-## Telegram Integration
+## SMS Integration
 
-Registers a `/door_snap` command with ZmwTelegram. When invoked, requests a snapshot from the doorbell camera and sends it back over Telegram. Snap requests that take longer than 5 seconds are discarded.
+SMS go through ZmwSms, with `msg_source` `zmw_doorman`, and one of these `msg_reason`s (route them in
+ZmwSms's `service_filter`):
+
+| Reason | Message |
+|--------|---------|
+| `doorbell` | Doorbell pressed ("RING!", with the camera snapshot) |
+| `door_visitor` | Someone at the door, from ZmwVisitorDetect |
+| `door_new_visitor` | A newly discovered regular visitor |
+| `door_motion` | Camera motion, only with `relay_raw_cam_events` |
+| `door_snap` | Reply to `/door_snap`, sent back to the backend that asked |
+
+Registers a `/door_snap` command with ZmwSms. When invoked, requests a snapshot from the doorbell camera and sends it back over SMS, to the backend the command came from. Snap requests that take longer than 5 seconds are discarded.
 
 ## MQTT
 
@@ -657,7 +667,7 @@ Heating system manager that controls a boiler via a Zigbee on/off relay. Does no
 
 - **Schedule-based control**: 15-minute slot granularity. Each slot can be Always on, Always off, or Rule-based (decided by configured rules).
 - **User overrides**: Boost button turns on heating for 1-12 hours. Off-now turns off until the next scheduled off slot.
-- **Telegram integration**: Send `/tengofrio` via Telegram for a 1-hour heating boost. Receives notifications when the boiler turns on or off.
+- **SMS integration** (via ZmwSms): send `/tengofrio` over SMS for a 1-hour heating boost. Sends an SMS when the boiler turns on or off (`msg_reason` `heating_state`).
 - **Rule-based heating**: Reads Zigbee2MQTT temperature sensors and applies rules:
   - `DefaultOff` / `DefaultOn` -- unconditional fallback rules.
   - `CheckTempsWithinRange` -- turns boiler on/off when any monitored sensor crosses min/max thresholds.
@@ -669,7 +679,7 @@ Heating system manager that controls a boiler via a Zigbee on/off relay. Does no
 
 ![](zmw_heating/README_screenshot2.png)
 
-Every state change carries a human-readable reason. The web UI and Telegram notifications explain exactly why the boiler is on or off (e.g. "Sensor TempSensor reports 18.94C, target is 20.0C between 08:00 and 09:00").
+Every state change carries a human-readable reason. The web UI and SMS notifications explain exactly why the boiler is on or off (e.g. "Sensor TempSensor reports 18.94C, target is 20.0C between 08:00 and 09:00").
 
 ## Configuration
 
@@ -808,6 +818,8 @@ and this service reads:
 | `<prefix>/state` | the device's state record (below) |
 | `<prefix>/state/displayed_photo` | metadata of the picture on screen |
 | `<prefix>/doctor` | health telemetry from homeboard-doctor (not retained) |
+| `<prefix>/on_wakeword/triggered` | the device heard its wake word (not retained, QoS 1; see "Wake word") |
+| `<prefix>/on_wakeword/recording` | what was said after it (not retained, QoS 1; see "Wake word") |
 
 Commands go out on `<prefix>/cmd/<service>/<command>`.
 
@@ -874,6 +886,49 @@ dropped the next time the list is needed (an availability record from any homebo
 `announce_audio` for it), and only then is `audio_targets` sent. An announcement sent while it's offline is
 lost, as any other command would be.
 
+## Wake word
+
+A device with a wake word (AstroDock, whose availability record then says `"voice": true`) sends two
+events, tied together by an id it makes as it hears the phrase: a number, one more for each wake word
+that device hears. As it hears it, on `<prefix>/on_wakeword/triggered`:
+
+```json
+{"id": 12, "ts": 1764150000}
+```
+
+Then, once it has recorded what was said after it (unless nothing was), on
+`<prefix>/on_wakeword/recording`:
+
+```json
+{"id": 12, "ts": 1764150003, "format": "wav", "sample_rate": 16000,
+ "duration_ms": 2480, "end": "silence", "audio_b64": "..."}
+```
+
+The audio is 16 bit mono WAV, base64 since the bus only carries JSON, at most 8 seconds (about 350 KB
+encoded). `end` is why the recording stopped: `silence` or `too_long`. The prefix in the topic is who
+asked, and where replies go; the `id` is what they must carry, since the device drops replies to any
+request but the one on its screen:
+
+| Topic | Payload |
+|-------|---------|
+| `<prefix>/cmd/voice/transcription` | `{"id", "text"}`: what was understood, shown on the device; empty text for nothing |
+| `<prefix>/cmd/voice/result` | `{"id", "msg"}`: what came of it, shown on the device |
+
+The device says "No answer" if neither arrives within 15 seconds of sending.
+
+For now this service only logs `triggered`, and saves each recording to a file with a random name in the config's
+`wakeword_dir` (the newest 50 are kept; `null` to not save them), logging its path. It's in the services' shared
+scratch dir (`~/run/baticasa/tmp`), so ZmwSpeechToText can read it by path. Next to each `<name>.wav` goes a
+`<name>.json` with the recording's fields (all but the audio), the homeboard it came from (`hb_id`) and when we got
+it (`received`, unix time). `wakeword.html` lists them, for debugging.
+Retained events, events from prefixes without an `availability` record, and ones without a numeric id
+are dropped. Each saved recording is sent to ZmwSpeechToText (`transcribe` with its `wav_path`); its
+`transcription` announcement carries the same path back, and what it understood (`text`, `confidence`) is added to
+the recording's `.json` as `transcription`. The text goes back to the homeboard that recorded it, on
+`<prefix>/cmd/voice/transcription` with the request's `id` (empty when nothing was understood), as soon as it
+arrives. Requests in flight share nothing but ZmwSpeechToText, so several devices can ask at once. Sending
+`cmd/voice/result` is still to do.
+
 ## WWW UI
 
 `www/app.js` shows every known homeboard and drives it through these endpoints,
@@ -882,6 +937,9 @@ which forward to the same commands as the MQTT interface:
 | Endpoint | Method | Effect |
 |----------|--------|--------|
 | `/get_homeboards_state` | GET | everything the UI renders (below) |
+| `/thumbnail_immich/<asset id>` | GET | thumbnail of an Immich picture on screen (below) |
+| `/wakeword/ls` | GET | the wake word recordings kept, newest first, with their metadata |
+| `/wakeword/file/<name>` | GET | download one of them |
 | `/cmd/<hb_id>/next`, `/cmd/<hb_id>/prev` | GET | move the slideshow |
 | `/cmd/<hb_id>/force_on`, `/cmd/<hb_id>/force_off` | GET | screen on/off |
 | `/cmd/<hb_id>/set_transition_time_secs/<secs>` | GET | seconds per picture, at least 1 |
@@ -895,6 +953,12 @@ before it publishes one), `displayed_photo`, `host_info` (the whole availability
 record) and `doctor`. The top-level `album_filter` is the one this service last
 sent, or null; what each device is actually running is in its
 `device_state.slideshow.album_filter`.
+
+Thumbnails come from Immich, with this service's own key (config `immich`, required), by asset id: the same
+picture has the same URL on every homeboard. Only the asset `id` in `displayed_photo` is taken from the device,
+never its `src_url`, so a device can't make us send the key elsewhere. Only pictures on some homeboard's screen
+are fetched, so this can't browse Immich; the last few fetched are still served after the boards move on. A
+thumbnail is cached by the browser for a day (an asset never changes picture).
 
 Announcements go out with the `announce` command rather than the composed SVG
 overlay (`_set_announce`), so they also reach devices with no SVG renderer, such
@@ -1664,7 +1728,7 @@ This service will let you know the health of your ZMW services at a glance. It w
 * Provide a quick link to each service.
 * Display the systemd status of a service (a systemd service may be running, but not registered as a ZMW service. A ZMW service may also be running, but not registered to systemd).
 * Display a list of errors: ZmwServicemon will tail the journal for each ZMW service, and will capture errors and warnings. These will be displayed in ZmwServicemon www.
-* Optional Telegram integration: integrates with ZmwTelegram to send you a message when the system encounters an error. Errors from services listed in `telegram_ignore_services` (config) are still captured and displayed, but never sent to Telegram; useful for noisy services.
+* Optional SMS integration: integrates with ZmwSms to send you an SMS when the system encounters an error (`msg_reason` `system error`). Errors from services listed in `telegram_ignore_services` (config) are still captured and displayed, but never sent over SMS; useful for noisy services.
 
 
 # ZmwShellyPlug
@@ -1757,6 +1821,211 @@ Service description
 |-------|-------------|
 | `commands` | {} |
 | `announcements` | {} |
+
+# ZmwSms
+
+Sends SMS for other services, over Telegram and WhatsApp. Services don't pick a backend: they send an SMS tagged
+with who sends it (`msg_source`) and why (`msg_reason`), and this service decides which backends deliver it. SMS
+commands and voice messages users send are relayed back over this service's topic.
+
+## Configuration
+
+| Key | Description |
+|-----|-------------|
+| `default_service` | Backend (or list of backends) for SMS that match no `service_filter` entry |
+| `service_filter` | List of `{reason_or_source: backend or [backends]}`; see Routing |
+| `msg_history_len` | Number of sent, and received, SMS to keep in history |
+| `allowed_paths` | Dirs `send_photo` may upload files from (eg cam snapshots); paths elsewhere are rejected |
+| `telegram` | Telegram backend config (see below), `null` to disable it |
+| `whatsapp` | WhatsApp backend config (see below), `null` to disable it |
+
+Routing an SMS to a disabled backend is a startup error.
+
+### Telegram
+
+| Key | Description |
+|-----|-------------|
+| `tok` | Telegram bot API token |
+| `bot_name` | Display name for the bot |
+| `bcast_chat_id` | Chat ID SMS go to |
+| `accepted_chat_ids` | List of chat IDs the bot will respond to |
+| `reason_map_chat` | Map of `msg_reason` to chat ID, for SMS that go to another chat |
+| `short_poll_interval_secs` | Polling interval when active |
+| `long_poll_interval_secs` | Polling interval when idle |
+| `msg_history_len` | Number of messages the bot keeps in its own history |
+| `voice_download_path` | Directory for downloaded voice/audio files, in the shared scratch dir |
+
+### WhatsApp
+
+| Key | Description |
+|-----|-------------|
+| `tok` | WhatsApp Business API permanent access token |
+| `from_number` | Origin phone number ID (from the Facebook developer dashboard) |
+| `notify_targets` | List of target phone numbers to send SMS to |
+
+WhatsApp only sends photos, as template messages (`sample_purchase_feedback` by default): the API doesn't allow
+standalone images to users who haven't recently interacted with the bot. Text isn't implemented, and is dropped with a
+warning. It takes considerable setup on the Facebook developer dashboard: see `whatsapp.py`.
+
+## Routing
+
+For each SMS, the first `service_filter` entry whose key is its `msg_reason` or its `msg_source` picks the backends;
+with no match, `default_service` does. A route can be a backend, a list of them, or `[]` to drop the SMS. For example:
+
+```json
+"default_service": "telegram",
+"service_filter": [
+  {"doorbell": ["whatsapp", "telegram"]},
+  {"zmw_doorman": "whatsapp"},
+  {"heating_state": []}
+]
+```
+
+sends the doorbell to both backends, everything else from ZmwDoorman to WhatsApp, drops heating SMS, and sends
+anything else to Telegram.
+
+Every SMS this service relays (`on_command/<cmd>`, `on_voice`) gets a `msg_id`. An SMS sent with `in_reply_to` set to
+one skips routing, and goes back to the backend that SMS came from. Only the latest SMS are remembered: a reply to an
+unknown (or too old) `msg_id` is routed as usual.
+
+### Reasons
+
+| Source | Reason | Message |
+|--------|--------|---------|
+| `zmw_doorman` | `doorbell` | Doorbell pressed, with the camera snapshot |
+| `zmw_doorman` | `door_visitor` | Someone at the door, from ZmwVisitorDetect |
+| `zmw_doorman` | `door_new_visitor` | A newly discovered regular visitor |
+| `zmw_doorman` | `door_motion` | Camera motion (only with its `relay_raw_cam_events`) |
+| `zmw_doorman` | `door_snap` | Reply to `/door_snap` (sent with `in_reply_to`) |
+| `zmw_contactmon` | `contact_<event>` | A sensor's `sms` action (eg `contact_open`); a sensor can set its own `msg_reason` |
+| `zmw_cat_snack_dispenser` | `cat_snack_dispensed`, `cat_snack_error`, `cat_snack_summary` | Dispense events and daily summary |
+| `zmw_heating` | `heating_state` | Boiler turned on or off |
+| `zmw_unifi_clientmon` | `unknown_device` | Unknown device joined the network |
+| `zmw_unifi_clientmon` | `nettrust_reply` | Reply to `/nettrust` (sent with `in_reply_to`) |
+| `zmw_speaker_announce` | `shout_reply` | Replies to the `/bot_shout*` commands (sent with `in_reply_to`) |
+| `zmw_cronenbergs` | `low_battery`, `vacation_mode` | Weekly battery check, vacation mode |
+| `zmw_sucks` | `roomba_mission` | Roomba schedule and mission problems |
+| `zmw_servicemon` | `system error` | Errors logged by services |
+| `zmw_assistant` | `assistant_reply` | Assistant replies to voice commands |
+
+## Senders
+
+Every `msg_source`, and every `msg_reason` of each, that sent an SMS is kept (with counts and first and last seen
+times) across restarts, in the service's run state cache. The UI lists them with where each one is routed now, and
+flags the ones with no `service_filter` entry: a way to find reasons to write filters for, and to see which services
+send SMS.
+
+## Rate Limiting
+
+Each backend sends at most 3 SMS per 60 seconds. If the limit is exceeded, further SMS are dropped and the cooldown
+resets with each attempt (i.e. the window only expires after 60 seconds of silence). Sent SMS record the backends
+that actually sent them.
+
+Telegram's incoming messages over 2048 chars or 500 words are dropped. This overrides pytelegrambot's own, much lower,
+limits (150 chars / 20 words), so bots can send long commands (eg `/bot_shout` with a daily report).
+
+## Commands and voice messages
+
+`register_command` registers an SMS command in every backend that supports commands (Telegram). When a user invokes
+one, it's announced as `on_command/<cmd>`, with its `msg_id`.
+
+Telegram voice and audio messages are downloaded and transcoded to WAV (PCM 16-bit, 16kHz mono) for STT, and announced
+as `on_voice`, also with its `msg_id`:
+- Messages longer than 60 seconds are dropped
+- Transcoded WAV files larger than 5MB are discarded
+- At most 30 voice files are kept on disk; oldest are cleaned up automatically
+- Supported input formats: OGG, MP3, M4A, WAV, FLAC, AAC
+
+Built-in Telegram commands:
+- `/ping` - Replies with PONG, or echoes back arguments
+- `/stfu <minutes>` - Suppresses all outgoing Telegram SMS for N minutes (default 10)
+
+## WWW
+
+- `/` - Monitoring UI: senders, routes, sent and received SMS
+- `/senders` - JSON: every source and reason seen, with counts and current routes
+- `/routes` - JSON: the routing table
+- `/sent` - JSON: the latest sent SMS
+- `/received` - JSON: the latest received SMS (commands, voice messages)
+
+## MQTT
+
+**Topic:** `zmw_sms`
+
+### Commands
+
+#### `register_command`
+
+Register an SMS command in every backend that supports commands, relayed over on_command/<cmd> when invoked
+
+| Param | Description |
+|-------|-------------|
+| `cmd` | Command name (without /) |
+| `descr` | Description |
+
+#### `send_photo`
+
+Send photo
+
+| Param | Description |
+|-------|-------------|
+| `path` | Local file path to the image |
+| `msg?` | Caption |
+| `msg_source` | Service sending this message (eg zmw_doorman) |
+| `msg_reason` | Why it's sent (eg doorbell); picks the backends, with msg_source |
+| `in_reply_to?` | msg_id of the SMS this answers: goes back to its backend, not routed |
+
+#### `send_text`
+
+Send text
+
+| Param | Description |
+|-------|-------------|
+| `msg` | Text |
+| `msg_source` | Service sending this message (eg zmw_doorman) |
+| `msg_reason` | Why it's sent (eg doorbell); picks the backends, with msg_source |
+| `in_reply_to?` | msg_id of the SMS this answers: goes back to its backend, not routed |
+
+#### `get_history`
+
+Sent SMS history. Response on get_history_reply
+
+_No parameters._
+
+### Announcements
+
+#### `on_command/<cmd>`
+
+User invoked <cmd> over SMS
+
+| Param | Description |
+|-------|-------------|
+| `cmd` | Command name |
+| `cmd_args` | User args |
+| `from` | Sender |
+| `chat` | Chat info |
+| `msg_id` | Id of this SMS, to answer it with in_reply_to |
+
+#### `on_voice`
+
+Voice message received over SMS (max 60s)
+
+| Param | Description |
+|-------|-------------|
+| `path` | Original audio file path |
+| `wav_path` | Transcoded WAV path (null if failed) |
+| `from_id` | Sender ID |
+| `from_name` | Sender name |
+| `chat_id` | Chat ID |
+| `duration` | Duration (seconds) |
+| `original_mime_type` | original audio MIME |
+| `msg_id` | Id of this SMS, to answer it with in_reply_to |
+
+#### `get_history_reply`
+
+Sent SMS, latest last
+
+Payload: `[{'time': 'ISO timestamp', 'type': 'text|photo', 'msg_source': 'Sender', 'msg_reason': 'Reason', 'backends': 'Where it was routed', 'sent_over': 'Backends that sent it (not rate limited)', 'msg': 'Text or caption', 'path?': 'Photo'}]`
 
 # ZmwSonosCtrl
 
@@ -1984,19 +2253,19 @@ A speaker is either a Sonos (by its name) or a homeboard (by its id, case-insens
 
 An HTTPS server is started alongside the normal HTTP server. HTTP routes `/zmw.css` and `/zmw.js` are mirrored to HTTPS. The microphone recording UI requires HTTPS because browsers require a secure context for `getUserMedia`. Sonos speakers fetch audio over HTTP (they cannot validate self-signed certificates).
 
-## Telegram
+## SMS commands
 
-Registers these commands with ZmwTelegram. The `bot_*` ones are meant for bots (eg an LLM sending a daily report), and are named `/bot_[service]_[command]` (Telegram only allows lowercase letters, digits and underscores in command names).
+Registers these commands with ZmwSms (which registers them in Telegram). The `bot_*` ones are meant for bots (eg an LLM sending a daily report), and are named `/bot_[service]_[command]` (Telegram only allows lowercase letters, digits and underscores in command names).
 
 - `/shout <text>` - Announce text on all speakers, with the default voice and fuzzy mode.
-- `/bot_shout {"msg": "text", "voice?": "name", "speakers?": ["name", ...]}` - Announce text, args as JSON. Never fuzzy (the text is already LLM-written), always uses ZmwTextToSpeech (never falls back to Google TTS, regardless of `tts_mode`) with a longer timeout, since reports can be long. TTS failures are reported back over Telegram.
+- `/bot_shout {"msg": "text", "voice?": "name", "speakers?": ["name", ...]}` - Announce text, args as JSON. Never fuzzy (the text is already LLM-written), always uses ZmwTextToSpeech (never falls back to Google TTS, regardless of `tts_mode`) with a longer timeout, since reports can be long. TTS failures are reported back over SMS, to the backend the command came from.
   - `voice`: a voice name or voice_id, fuzzy matched: case and punctuation are ignored, and it matches part of the name (`glados`, `vincent`, or a description like `pirate`) or a misspelling (`galdos`). If missing, ambiguous, or not a known voice (only logged, not reported back), ZmwTextToSpeech picks its default voice for its own `default_language` (this service's `tts_default_lang` isn't used).
   - `speakers`: Sonos names and homeboard ids (see Speakers). If missing or empty, all speakers. Unknown names are skipped and only logged; if none match, nothing plays.
   - Volume can't be set, and `announce_volume` isn't applied: Sonos picks the volume (same as `/shout`).
 - `/bot_shout_voices` - Replies with a JSON list of voices: `[{"voice": "Glados", "locale": "en_US"}, ...]`.
 - `/bot_shout_speakers` - Replies with a JSON list of speakers: `[{"name": "SpeakerCocina", "kind": "sonos"}, {"name": "portalcocina", "kind": "homeboard"}, ...]`.
 
-Replies go to ZmwTelegram's broadcast chat, which rate-limits outgoing messages. ZmwTelegram drops incoming messages over 2048 chars (including the command and its JSON), so keep reports under ~300 words.
+Replies go back over SMS, to the backend the command came from (`in_reply_to`; `msg_reason` `shout_reply`), which rate-limits outgoing messages. ZmwTelegram drops incoming messages over 2048 chars (including the command and its JSON), so keep reports under ~300 words.
 
 ## MQTT
 
@@ -2075,7 +2344,7 @@ Published whenever the speakers are asked to play a sound (TTS, user recording o
 
 Announcement history
 
-Payload: `[{'timestamp': 'ISO timestamp', 'source': 'Who requested it: mqtt, http, telegram_user or telegram_bot', 'phrase?': 'Text', 'lang': 'Requested language or voice', 'voice': 'Voice used (ZMW TTS voice_id, or google_tts:<lang>); null if not TTS', 'volume': 'Volume', 'uri': 'Asset URI'}]`
+Payload: `[{'timestamp': 'ISO timestamp', 'source': 'Who requested it: mqtt, http, sms_user or sms_bot', 'phrase?': 'Text', 'lang': 'Requested language or voice', 'voice': 'Voice used (ZMW TTS voice_id, or google_tts:<lang>); null if not TTS', 'volume': 'Volume', 'uri': 'Asset URI'}]`
 
 #### `get_mqtt_description_reply`
 
@@ -2085,22 +2354,21 @@ Service description
 
 # ZmwSpeechToText
 
-Offline speech-to-text service using faster-whisper. Transcribes audio from Telegram voice messages, HTTP uploads, or MQTT file-path requests, and publishes results back to MQTT. Optionally translates non-English audio to English in a single pass using Whisper's built-in translate task.
+Offline speech-to-text service using NVIDIA's Canary 180M flash model (int8, through sherpa-onnx, on the CPU). Transcribes audio from SMS voice messages (relayed by ZmwSms), HTTP uploads, or MQTT file-path requests, and publishes results back to MQTT. Translates Spanish, German and French audio to English in the same pass. See the comment at the top of `zmw_speech_to_text.py` for the benchmark behind this choice (vs Whisper and Parakeet).
 
 ## Configuration
 
 | Key | Description |
 |-----|-------------|
-| `stt.model_size` | Whisper model size (default: `tiny.en`). Options: `tiny`, `tiny.en`, `base`, `base.en`, `small`, `small.en`, `medium`, `medium.en`, `large-v2`, `large-v3` |
-| `stt.compute_type` | Model precision (default: `int8`). Options: `int8`, `float16`, `float32` |
-| `stt.local_files_only` | If `true`, only use already-downloaded models. Set to `false` on first run to download, then switch back to `true`: while `false`, every start queries huggingface.co, so the service needs internet access |
-| `stt.language` | Source language hint for Whisper (default: `en`). Set to `null` for auto-detection |
-| `stt.task` | Whisper task (default: `translate`). Use `transcribe` to keep original language, `translate` to output English |
-| `stt.beam_size` | Beam search width (default: `5`). Higher values are slower but may be more accurate |
+| `stt.model` | sherpa-onnx Canary model name (default: `sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8`), downloaded from sherpa-onnx's `asr-models` release into `./stt_model` |
+| `stt.src_lang` | Language of the audio (default: `en`). Options: `en`, `es`, `de`, `fr`. Canary doesn't auto-detect, but with `en` it still translates Spanish |
+| `stt.tgt_lang` | Language of the output text (default: `en`). Different from `src_lang` means translate |
+| `stt.num_threads` | CPU threads for inference (default: `4`) |
+| `stt.local_files_only` | If `false`, the model is downloaded at start when missing (once downloaded, no network access). If `true`, a missing model is an error |
 
 ## Dependencies
 
-- `ZmwTelegram` -- Listens to `on_voice` announcements for incoming voice/audio messages. Received audio is transcribed and the result is published as a `transcription` announcement.
+- `ZmwSms` -- Listens to `on_voice` announcements for incoming voice/audio messages (from ZmwTelegram). Received audio is transcribed and the result is published as a `transcription` announcement.
 
 ## WWW
 
@@ -2108,9 +2376,11 @@ Offline speech-to-text service using faster-whisper. Transcribes audio from Tele
 - `POST /transcribe` -- Upload raw audio bytes, returns JSON `{source, file, text, confidence}`
 - `GET /history` -- Last 20 transcription results as a JSON array
 
+`confidence` keeps its keys (`language`, `language_prob`, `avg_log_prob`, `no_speech_prob`), but they're all `null`: Canary, through sherpa-onnx, doesn't report them.
+
 ## Model Loading
 
-The STT model is loaded in a background thread at startup. If loading fails (e.g., `local_files_only` is `true` but the model has not been downloaded), the service stays running but all transcription requests are rejected with a warning. To download the model for the first time, set `local_files_only` to `false`, restart the service, then set it back to `true` (otherwise it queries huggingface.co on every start).
+The STT model is loaded in a background thread at startup. If loading fails (e.g., `local_files_only` is `true` but the model has not been downloaded), the service stays running but all transcription requests are rejected with a warning. To download the model for the first time, set `local_files_only` to `false` and restart the service.
 
 ## MQTT
 
@@ -2141,16 +2411,16 @@ A transcription completed
 
 | Param | Description |
 |-------|-------------|
-| `source` | http|mqtt|telegram |
+| `source` | http|mqtt|sms |
 | `file?` | Path to file |
 | `text` | Result |
-| `confidence` | {'language': 'Detected lang', 'language_prob': 'Lang confidence', 'avg_log_prob': 'Transcription confidence', 'no_speech_prob': 'Probability of no speech'} |
+| `confidence` | {'language': "Detected lang (null: Canary doesn't report it)", 'language_prob': 'Lang confidence (null)', 'avg_log_prob': 'Transcription confidence (null)', 'no_speech_prob': 'Probability of no speech (null)'} |
 
 #### `get_history_reply`
 
 Transcription history
 
-Payload: `[{'source': 'http|mqtt|telegram', 'file': 'Path', 'text': 'Result', 'confidence': 'Confidence metrics'}]`
+Payload: `[{'source': 'http|mqtt|sms', 'file': 'Path', 'text': 'Result', 'confidence': 'Confidence metrics'}]`
 
 #### `get_mqtt_description_reply`
 
@@ -2278,7 +2548,7 @@ Connects to each robot, exposes its state, stats, settings and schedule, and sta
 
 ## Monitoring
 
-Problems are sent over Telegram (via ZmwTelegram), and shown as service alerts (`/svc_alerts`) while they last:
+Problems are sent via ZmwSms (`msg_reason` `roomba_mission`), and shown as service alerts (`/svc_alerts`) while they last:
 
 - Scheduled runs: 2 minutes after a scheduled run was due, check the robot is cleaning. For the robot's own
   schedule, uses the robot's timezone, and its last known schedule if it's offline. The alert clears when the robot

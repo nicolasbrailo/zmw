@@ -245,8 +245,8 @@ class ZmwMqttService(ZmwMqttBase):
             RuntimeError: If service is unknown or doesn't have an mqtt_topic
 
         Example:
-            self.message_svc("ZmwTelegram", "send_text", {"msg": "Hello"})
-            # Publishes to: mqtt_telegram/send_text
+            self.message_svc("ZmwFoo", "send_text", {"msg": "Hello"})
+            # Publishes to: zmw_foo/send_text
         """
         if service not in self._known_services:
             raise RuntimeError(f"Unknown service {service}")

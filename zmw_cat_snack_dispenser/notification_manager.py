@@ -7,7 +7,7 @@ log = build_logger("NotificationManager")
 
 
 class NotificationManager:
-    """Manages Telegram notifications for dispense events with configurable behavior."""
+    """Manages SMS notifications for dispense events with configurable behavior."""
 
     def __init__(self, cfg, feeder_name, feeding_schedule, scheduler, message_svc_fn):
         self._feeder_name = feeder_name
@@ -15,10 +15,10 @@ class NotificationManager:
         self._scheduler = scheduler
 
         # Config options
-        self._telegram_on_error = cfg["telegram_on_error"]
-        self._telegram_on_success = cfg["telegram_on_success"]
-        self._telegram_day_summary = cfg["telegram_day_summary"]
-        self._summary_delay_minutes = cfg.get("telegram_summary_delay_minutes", 5)
+        self._sms_on_error = cfg["sms_on_error"]
+        self._sms_on_success = cfg["sms_on_success"]
+        self._sms_day_summary = cfg["sms_day_summary"]
+        self._summary_delay_minutes = cfg.get("sms_summary_delay_minutes", 5)
 
         # State persistence key
         self._state_key = f"notification_manager_{feeder_name}"
@@ -27,7 +27,7 @@ class NotificationManager:
         self._load_state()
 
         # Schedule daily summary if enabled
-        if self._telegram_day_summary and feeding_schedule:
+        if self._sms_day_summary and feeding_schedule:
             self._schedule_daily_summary(feeding_schedule)
 
     def _schedule_daily_summary(self, feeding_schedule):
@@ -128,13 +128,15 @@ class NotificationManager:
         is_error = error is not None and (portions_dispensed is None or portions_dispensed == 0)
         should_send = False
 
-        if is_error and self._telegram_on_error:
+        if is_error and self._sms_on_error:
             should_send = True
-        elif not is_error and self._telegram_on_success:
+        elif not is_error and self._sms_on_success:
             should_send = True
 
         if should_send:
-            self._message_svc("ZmwTelegram", "send_text", {'msg': msg})
+            self._message_svc("ZmwSms", "send_text", {
+                'msg': msg, 'msg_source': 'zmw_cat_snack_dispenser',
+                'msg_reason': 'cat_snack_error' if is_error else 'cat_snack_dispensed'})
 
     def _build_dispense_message(self, source, error, portions_dispensed):
         """Build the notification message for a dispense event."""
@@ -172,5 +174,6 @@ class NotificationManager:
             if self._today_errors > 0:
                 msg += f" ({self._today_errors} error(s) occurred)"
 
-        self._message_svc("ZmwTelegram", "send_text", {'msg': msg})
+        self._message_svc("ZmwSms", "send_text", {
+            'msg': msg, 'msg_source': 'zmw_cat_snack_dispenser', 'msg_reason': 'cat_snack_summary'})
         log.info("Sent daily summary: %s", msg)

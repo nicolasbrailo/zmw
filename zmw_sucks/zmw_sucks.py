@@ -31,7 +31,7 @@ class ZmwSucks(ZmwMqttService):
     """ ZmwService for a set of Roombas """
     def __init__(self, cfg, www, sched):
         roomba_cfgs = [r for r in cfg["roombas"] if not r.get("ignore", False)]
-        svc_deps = ['ZmwTelegram']
+        svc_deps = ['ZmwSms']
         if any(get_discovery_mechanism(r) == "unifi" for r in roomba_cfgs):
             svc_deps.append('ZmwUnifiClientmon')
         super().__init__(cfg, "zmw_sucks", scheduler=sched, svc_deps=svc_deps)
@@ -54,7 +54,7 @@ class ZmwSucks(ZmwMqttService):
                                                      self._find_ip_in_unifi)
 
         self._history = RunHistory(cfg.get("history_len", 20))
-        self._monitor = MissionMonitor(sched, lambda: list(self._roombas.values()), self._send_telegram,
+        self._monitor = MissionMonitor(sched, lambda: list(self._roombas.values()), self._send_sms,
                                        self._history,
                                        notify_on_schedule_success=cfg.get("notify_on_schedule_success", False),
                                        notify_on_schedule_failure=cfg.get("notify_on_schedule_failure", True))
@@ -69,11 +69,12 @@ class ZmwSucks(ZmwMqttService):
         www.serve_url('/set_setting/<alias>/<setting>/<value>', self._set_setting, methods=['PUT'])
         www.serve_url('/get_raw_state/<alias>', self._get_raw_state)
 
-    def _send_telegram(self, msg):
+    def _send_sms(self, msg):
         try:
-            self.message_svc("ZmwTelegram", "send_text", {'msg': msg})
+            self.message_svc("ZmwSms", "send_text",
+                             {'msg': msg, 'msg_source': 'zmw_sucks', 'msg_reason': 'roomba_mission'})
         except RuntimeError as ex:
-            log.warning("Can't send Telegram notification '%s': %s", msg, ex)
+            log.warning("Can't send SMS notification '%s': %s", msg, ex)
 
     def _find_ip_in_unifi(self, blid):
         """ IP of the robot with this BLID, as known by ZmwUnifiClientmon, or None. Robots are found by hostname
@@ -147,13 +148,13 @@ class ZmwSucks(ZmwMqttService):
     def get_mqtt_description(self):
         return {
             "description": "Local-only Roomba control (robot's local MQTT API via roombapy, no cloud). "
-                           "Checks scheduled runs start, and monitors missions: problems are sent over Telegram.",
+                           "Checks scheduled runs start, and monitors missions: problems are sent over SMS.",
             "meta": self.get_service_meta(),
             # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Talks to the robots' own MQTT servers, and publishes to its own topic (and Telegram's). Asks
+            # Talks to the robots' own MQTT servers, and publishes to its own topic (and ZmwSms's). Asks
             # ZmwUnifiClientmon for robot IPs, if any robot uses the unifi discovery_mechanism.
             "reads_mqtt_topic": ["zmw_unifi_clientmon"],
-            "writes_mqtt_topic": ["zmw_unifi_clientmon"],
+            "writes_mqtt_topic": ["zmw_unifi_clientmon", "zmw_sms"],
             "commands": {
                 "get_state": {
                     "description": "Current state of all robots. Response on get_state_reply",
@@ -310,7 +311,7 @@ class ZmwSucks(ZmwMqttService):
                 pass
 
     def on_dep_published_message(self, svc_name, subtopic, payload):
-        # Only ZmwUnifiClientmon replies are interesting; we only send to ZmwTelegram
+        # Only ZmwUnifiClientmon replies are interesting; we only send to ZmwSms
         self._rr.on_reply(subtopic, payload)
 
 service_runner(ZmwSucks)

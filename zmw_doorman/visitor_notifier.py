@@ -1,4 +1,4 @@
-"""WhatsApp notifications for people at the door, from ZmwVisitorDetect's events.
+"""SMS notifications for people at the door, from ZmwVisitorDetect's events.
 
 One message per visit, preferably with a face: a session's on_person_detected starts a wait of
 visitor_face_wait_secs; a face (identified or not) arriving in that time is sent at once, else the person picture
@@ -8,7 +8,7 @@ identified). The same person (visitor id, "unknown visitor" or "someone") isn't 
 visitor_notify_repeat_secs, so someone lingering at the door doesn't spam.
 
 A newly discovered regular visitor (on_new_frequent_visitor) is announced separately, through send_new_visitor
-(Telegram): it's rare, and says who to name in ZmwVisitorDetect's visitor_names.
+(reason door_new_visitor): it's rare, and says who to name in ZmwVisitorDetect's visitor_names.
 """
 import threading
 import time
@@ -43,7 +43,7 @@ class VisitorNotifier:
         """
         Args:
             cfg: Service config; the visitor_* keys are required (no defaults: KeyError at startup if missing)
-            send_photo: fn(path, msg) that sends a photo to WhatsApp
+            send_photo: fn(path, msg) that sends a photo over SMS
             schedule: fn(delay_secs, callback) -> cancel fn
             on_sent: fn(session_id, text), after each message sent (eg for the door history)
             send_new_visitor: fn(path, text) that announces a new regular visitor (path may be None)
@@ -88,7 +88,7 @@ class VisitorNotifier:
         name = msg.get('name') or msg.get('visitor_id')
         text = (f"New regular visitor: {name}, seen in {msg.get('visits')} visits on {msg.get('days')} days. "
                 f"Name them in ZmwVisitorDetect's visitor_names ({msg.get('visitor_id')})")
-        log.info("Announcing over Telegram: %s", text)
+        log.info("Announcing over SMS: %s", text)
         self._send_new_visitor(msg.get('notify_img_path'), text)
 
     def _on_person(self, sid, session, msg):
@@ -137,6 +137,6 @@ class VisitorNotifier:
                         text)
             return
         self._last_sent[who] = now
-        log.info("Visitor at the door, sending '%s' over WA", text)
+        log.info("Visitor at the door, sending '%s' over SMS", text)
         self._send_photo(img, text)
         self._on_sent(session.id, text)

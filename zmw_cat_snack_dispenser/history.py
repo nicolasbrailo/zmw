@@ -196,7 +196,7 @@ class DispensingHistory:
             "dispense_event_id": dispense_event_id,
             "time_requested": datetime.now(),
             "error": error,
-            "source": source, # Manual, schedule, www, telegram, ...
+            "source": source, # Manual, schedule, www, SMS, ...
             "serving_size_requested": serving_size_requested,
 
             # When we heard back from the unit, confirming this was dispensed

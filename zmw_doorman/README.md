@@ -1,6 +1,6 @@
 # ZmwDoorman
 
-Doorbell event handler and notification coordinator. Orchestrates door events from a Reolink camera and contact sensor, playing announcement sounds, sending photos via WhatsApp/Telegram, and managing a door-open lighting scene.
+Doorbell event handler and notification coordinator. Orchestrates door events from a Reolink camera and contact sensor, playing announcement sounds, sending photos over SMS, and managing a door-open lighting scene.
 
 ![](README_screenshot.png)
 
@@ -16,7 +16,7 @@ Doorbell event handler and notification coordinator. Orchestrates door events fr
 | `door_open_scene_timeout_secs` | Seconds before the door-open scene auto-expires |
 | `latlon` | `[lat, lon]` for sunrise/sunset calculation (door-open scene only activates when dark) |
 | `allowed_paths` | Dirs camera snapshots may come from; others are ignored |
-| `relay_raw_cam_events` | Also send the camera's motion snapshot to WhatsApp ("Motion detected", at most one every 2 minutes) for any motion, person or not: to be notified of all motion, or as a fallback when ZmwVisitorDetect isn't running |
+| `relay_raw_cam_events` | Also send the camera's motion snapshot over SMS (reason `door_motion`: "Motion detected", at most one every 2 minutes) for any motion, person or not: to be notified of all motion, or as a fallback when ZmwVisitorDetect isn't running |
 | `visitor_face_wait_secs` | After ZmwVisitorDetect reports a person, wait this long for a face before sending the person picture (see below) |
 | `visitor_notify_repeat_secs` | Don't notify the same person again within this time |
 | `visitor_notify_injected` | Also notify sessions from test clips injected into ZmwVisitorDetect |
@@ -24,11 +24,10 @@ Doorbell event handler and notification coordinator. Orchestrates door events fr
 ## Service Dependencies
 
 - **ZmwSpeakerAnnounce** -- plays doorbell chime sound
-- **ZmwWhatsapp** -- sends visitor/doorbell photos via WhatsApp
-- **ZmwTelegram** -- sends doorbell photos and new regular visitors via Telegram, handles `/door_snap` command
+- **ZmwSms** -- sends doorbell, motion and visitor photos over SMS, handles the `/door_snap` SMS command
 - **ZmwReolinkCams** -- provides camera snapshots, doorbell button press, and motion events
 - **ZmwContactmon** -- provides door contact sensor open/close events and chime control
-- **ZmwVisitorDetect** -- people and faces at the door, for the WhatsApp notifications
+- **ZmwVisitorDetect** -- people and faces at the door, for the visitor SMS notifications
 
 ## WWW Endpoints
 
@@ -50,7 +49,7 @@ When the door contact sensor reports the door opening and it is dark outside (ba
 
 ## Visitor notifications
 
-People at the door are sent to WhatsApp from ZmwVisitorDetect's events, one message per visit, preferably with a
+People at the door are sent over SMS (reason `door_visitor`) from ZmwVisitorDetect's events, one message per visit, preferably with a
 face (`visitor_notifier.py`). Camera motion alone is only sent with `relay_raw_cam_events`: most of it isn't a person.
 
 - After `on_person_detected`, wait `visitor_face_wait_secs` for a face. The service waits at most this time until
@@ -62,21 +61,32 @@ face (`visitor_notifier.py`). Camera motion alone is only sent with `relay_raw_c
   identified later).
 - The same person isn't notified again within `visitor_notify_repeat_secs`.
 - Pictures are large crops ZmwVisitorDetect writes to the services' shared scratch dir (its
-  `notification_img_dir`), which must be in ZmwWhatsapp's `allowed_paths`. If ZmwVisitorDetect is down, nothing
+  `notification_img_dir`), which must be in ZmwSms's `allowed_paths`. If ZmwVisitorDetect is down, nothing
   is sent (its missing dependency is alerted).
 
 Each message sent is recorded in the door history ("visitor" rows); its link opens that session in ZmwVisitorDetect's
 UI (`index.html#session=<id>`), with the visitor's crops and why they were (or weren't) identified.
 
-A newly discovered regular visitor (`on_new_frequent_visitor`) goes to Telegram, not WhatsApp: "New regular
+A newly discovered regular visitor (`on_new_frequent_visitor`) is sent over SMS with its own reason, `door_new_visitor`: "New regular
 visitor: Visitor 5, seen in 3 visits on 2 days", with one of their faces, so they can be named in
 ZmwVisitorDetect's `visitor_names`.
 
-The doorbell ring is separate: it still sends the camera snapshot ("RING!") to WhatsApp and Telegram.
+The doorbell ring is separate: it sends the camera snapshot over SMS ("RING!", reason `doorbell`).
 
-## Telegram Integration
+## SMS Integration
 
-Registers a `/door_snap` command with ZmwTelegram. When invoked, requests a snapshot from the doorbell camera and sends it back over Telegram. Snap requests that take longer than 5 seconds are discarded.
+SMS go through ZmwSms, with `msg_source` `zmw_doorman`, and one of these `msg_reason`s (route them in
+ZmwSms's `service_filter`):
+
+| Reason | Message |
+|--------|---------|
+| `doorbell` | Doorbell pressed ("RING!", with the camera snapshot) |
+| `door_visitor` | Someone at the door, from ZmwVisitorDetect |
+| `door_new_visitor` | A newly discovered regular visitor |
+| `door_motion` | Camera motion, only with `relay_raw_cam_events` |
+| `door_snap` | Reply to `/door_snap`, sent back to the backend that asked |
+
+Registers a `/door_snap` command with ZmwSms. When invoked, requests a snapshot from the doorbell camera and sends it back over SMS, to the backend the command came from. Snap requests that take longer than 5 seconds are discarded.
 
 ## MQTT
 

@@ -8,10 +8,10 @@ from notification_manager import NotificationManager
 def make_cfg(on_error=True, on_success=True, day_summary=False, summary_delay=5):
     """Helper to create a config dict."""
     return {
-        "telegram_on_error": on_error,
-        "telegram_on_success": on_success,
-        "telegram_day_summary": day_summary,
-        "telegram_summary_delay_minutes": summary_delay,
+        "sms_on_error": on_error,
+        "sms_on_success": on_success,
+        "sms_day_summary": day_summary,
+        "sms_summary_delay_minutes": summary_delay,
     }
 
 
@@ -26,9 +26,9 @@ class TestNotificationManagerInit:
         nm = NotificationManager(cfg, "test_feeder", [], mock_scheduler, mock_message_svc)
 
         assert nm._feeder_name == "test_feeder"
-        assert nm._telegram_on_error is True
-        assert nm._telegram_on_success is True
-        assert nm._telegram_day_summary is False
+        assert nm._sms_on_error is True
+        assert nm._sms_on_success is True
+        assert nm._sms_day_summary is False
 
     def test_init_does_not_schedule_summary_when_disabled(self):
         mock_message_svc = Mock()
@@ -107,9 +107,11 @@ class TestNotifyDispenseEvent:
 
         mock_message_svc.assert_called_once()
         call_args = mock_message_svc.call_args
-        assert call_args[0][0] == "ZmwTelegram"
+        assert call_args[0][0] == "ZmwSms"
         assert call_args[0][1] == "send_text"
         assert "2 snacks" in call_args[0][2]['msg']
+        assert call_args[0][2]['msg_source'] == "zmw_cat_snack_dispenser"
+        assert call_args[0][2]['msg_reason'] == "cat_snack_dispensed"
 
     def test_does_not_send_message_on_success_when_disabled(self):
         mock_message_svc = Mock()
