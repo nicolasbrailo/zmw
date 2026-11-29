@@ -48,7 +48,8 @@ main section {
   font: 550 .74rem/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   letter-spacing: 0;
 }
-#zmw_other_services button img { width: 28px; height: 28px; }
+/* The tiles stack icon and label, so drop .icon-large's right margin or the icon sits off centre */
+#zmw_other_services button img { margin: 0; }
 #zmw_other_services button[data-selected="true"] { background: var(--cemph); color: var(--cbg); }
 /* Separates the extra tiles opened from the "More" tile from the main ones */
 #zmw_other_services .dash-extras-sep {

@@ -87,7 +87,7 @@ class ServiceMonitor extends React.Component {
             <h4>
             {srv.www ? (
               <a href={srv.www} target="_blank" rel="noopener noreferrer">
-                <img src={`${srv.www}/favicon.ico`} className="icon-inline" />
+                <img src={`${srv.www}/favicon.ico`} className="icon-large" />
                 {this.formatServiceName(srv)}
               </a>
             ) : (
@@ -95,9 +95,11 @@ class ServiceMonitor extends React.Component {
             )}
             </h4>
 
-            <div className={this.isStale(srv.last_seen) ? 'text-small text-error' : 'text-small'}>
-              {srv.last_seen || "Service down"}
-            </div>
+            {this.isStale(srv.last_seen) ? (
+              <div className="text-small text-error">Not running</div>
+            ) : (
+              <div className="text-small text-ok">Running</div>
+            )}
 
             {(srv.methods && (srv.methods.length > 0) && (
             <div className="text-small text-secondary">
@@ -121,7 +123,7 @@ class ServiceMonitor extends React.Component {
     if (!this.state.monitoredSystemdServices) return null;
     if (this.state.monitoredSystemdServices.length === 0) return null;
 
-    const services = this.state.monitoredSystemdServices;
+    const services = this.state.monitoredSystemdServices.slice().sort((a, b) => a.name.localeCompare(b.name));
     const total = services.length;
     const running = services.filter(srv => srv.running).length;
     const unhealthy = total - running;

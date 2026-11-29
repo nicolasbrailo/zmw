@@ -435,7 +435,7 @@ function Dashboard(props) {
               data-selected={expandedSection === sectionName}
               onClick={() => toggleSection(sectionName)}
            >
-              <img src={icoUrl} alt=""/>
+              <img className="icon-large" src={icoUrl} alt=""/>
               {sectionName}
            </button>
   }
@@ -443,7 +443,7 @@ function Dashboard(props) {
     (sectionName, serviceName) => renderIcoBtn(sectionName, `/${serviceName}/favicon.ico`);
   const renderLinkBtn = (key, label, icoUrl, url) => {
     return <button key={key} onClick={() => window.open(url, '_blank')}>
-              <img src={icoUrl} alt=""/>
+              <img className="icon-large" src={icoUrl} alt=""/>
               {label}
            </button>
   }
@@ -474,11 +474,11 @@ function Dashboard(props) {
         {/* Always shown, so the main row doesn't change shape: the url is looked up on click, since the list of
             proxied services may not have arrived on the first render */}
         <button onClick={() => window.open(ProxiedServices.get('ZmwServicemon'), '_blank')}>
-          <img src="/ZmwServicemon/favicon.ico" alt=""/>
+          <img className="icon-large" src="/ZmwServicemon/favicon.ico" alt=""/>
           Svcs
         </button>
         <button data-selected={showExtras} onClick={() => setShowExtras(!showExtras)}>
-          <img src="/settings.ico" alt=""/>
+          <img className="icon-large" src="/settings.ico" alt=""/>
           More
         </button>
         {showExtras && <>
@@ -488,7 +488,7 @@ function Dashboard(props) {
           { renderSvcLinkBtn('Visitors', 'ZmwVisitorDetect') }
           {userLinks.map((link, idx) => renderLinkBtn(`user_link_${idx}`, link.label, link.icon, link.url))}
           <button title="This fixes things if something is out of sync" onClick={handleClearCache}>
-            <img src="/clear_cache.svg" alt=""/>
+            <img className="icon-large" src="/clear_cache.svg" alt=""/>
             Clear cache
           </button>
         </>}

@@ -64,6 +64,8 @@
 
 /* Favicon-sized image next to a name */
 .icon-inline { width: 16px; height: 16px; margin-right: 5px; vertical-align: middle; }
+/* Same, but big enough to be the main thing that identifies an entry (eg a service in a list) */
+.icon-large { width: 28px; height: 28px; margin-right: 8px; vertical-align: middle; }
 
 /* A wrapping row of small things */
 .row-wrap { display: flex; flex-wrap: wrap; gap: .4rem; }
