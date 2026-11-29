@@ -1,6 +1,8 @@
 """Unit tests for SmsBackend, in backends.py"""
 from unittest.mock import Mock, patch
 
+import pytest
+
 from backends import SmsBackend
 
 
@@ -71,5 +73,6 @@ class TestSmsBackend:
             assert self.backend.send_photo('/allowed/snap.jpg', 'RING!', 'doorbell')
         assert self.backend.sent == [('photo', '/allowed/snap.jpg', 'RING!', 'doorbell')]
 
-    def test_commands_ignored_by_default(self):
-        self.backend.register_command('door_snap', 'Snap the door')
+    def test_register_command_must_be_implemented(self):
+        with pytest.raises(NotImplementedError):
+            self.backend.register_command('door_snap', 'Snap the door')

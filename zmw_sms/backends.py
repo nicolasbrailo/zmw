@@ -13,8 +13,8 @@ log = build_logger("ZmwSmsBackends")
 
 
 class SmsBackend:
-    """ Base for SMS backends. Subclasses set name, and implement _send_text and _send_photo; they may extend
-    get_alerts and override register_command. """
+    """ Base for SMS backends. Subclasses set name, and implement _send_text, _send_photo and register_command; they
+    may extend get_alerts. """
     name = None
 
     _RATE_LIMIT_MAX_MSGS = 3
@@ -70,9 +70,9 @@ class SmsBackend:
         log.info("Sending photo over %s: %s (%s)", self.name, path, msg)
         return self._send_photo(path, msg, reason)
 
-    def register_command(self, cmd, _descr):
-        """ Backends with no commands ignore them """
-        log.error("%s doesn't support commands, ignoring '%s'", self.name, cmd)
+    def register_command(self, cmd, descr):
+        """ Register an SMS command; a backend with no commands can ignore it """
+        raise NotImplementedError()
 
     def _send_text(self, msg, reason):
         """ Send it over the backend's API; True if sent """
@@ -153,3 +153,7 @@ class WhatsappBackend(SmsBackend):
     def _send_photo(self, path, msg, _reason):
         self._wa.send_photo(path, msg)
         return True
+
+    def register_command(self, cmd, _descr):
+        pass
+
