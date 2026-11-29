@@ -104,11 +104,9 @@ flowchart LR
     zmw_speech_to_text["ZmwSpeechToText<br/><code>zmw_speech_to_text</code>"]
     zmw_spotify["ZmwSpotify<br/><code>zmw_spotify</code>"]
     zmw_sucks["ZmwSucks<br/><code>zmw_sucks</code>"]
-    zmw_telegram["ZmwTelegram<br/><code>zmw_telegram</code>"]
     zmw_text_to_speech["ZmwTextToSpeech<br/><code>zmw_text_to_speech</code>"]
     zmw_unifi_clientmon["ZmwUnifiClientmon<br/><code>zmw_unifi_clientmon</code>"]
     zmw_visitor_detect["ZmwVisitorDetect<br/><code>zmw_visitor_detect</code>"]
-    zmw_whatsapp["ZmwWhatsapp<br/><code>zmw_whatsapp</code>"]
     zigbee2mqtt(["zigbee2mqtt<br/><i>Zigbee2MQTT daemon</i>"])
 
     zmw_cat_snack_dispenser <--> zigbee2mqtt
@@ -550,7 +548,7 @@ face (`visitor_notifier.py`). Camera motion alone is only sent with `relay_raw_c
   identified later).
 - The same person isn't notified again within `visitor_notify_repeat_secs`.
 - Pictures are large crops ZmwVisitorDetect writes to the services' shared scratch dir (its
-  `notification_img_dir`), which must be in the `allowed_paths` of every backend ZmwSms may send them to. If ZmwVisitorDetect is down, nothing
+  `notification_img_dir`), which must be in ZmwSms's `allowed_paths`. If ZmwVisitorDetect is down, nothing
   is sent (its missing dependency is alerted).
 
 Each message sent is recorded in the door history ("visitor" rows); its link opens that session in ZmwVisitorDetect's
@@ -911,6 +909,7 @@ request but the one on its screen:
 
 | Topic | Payload |
 |-------|---------|
+| `<prefix>/cmd/voice/processing` | `{"id"}`: this service has the recording and is having it transcribed |
 | `<prefix>/cmd/voice/transcription` | `{"id", "text"}`: what was understood, shown on the device; empty text for nothing |
 | `<prefix>/cmd/voice/result` | `{"id", "msg"}`: what came of it, shown on the device |
 
@@ -922,9 +921,13 @@ scratch dir (`~/run/baticasa/tmp`), so ZmwSpeechToText can read it by path. Next
 `<name>.json` with the recording's fields (all but the audio), the homeboard it came from (`hb_id`) and when we got
 it (`received`, unix time). `wakeword.html` lists them, for debugging.
 Retained events, events from prefixes without an `availability` record, and ones without a numeric id
-are dropped. Each saved recording is sent to ZmwSpeechToText (`transcribe` with its `wav_path`); its
-`transcription` announcement carries the same path back, and what it understood (`text`, `confidence`) is added to
-the recording's `.json` as `transcription`. The text goes back to the homeboard that recorded it, on
+are dropped. Each saved recording is sent to ZmwSpeechToText: `transcribe` with its `wav_path`, `source`
+`homeboard/<prefix>` (who asked, as ZmwSpeechToText's history and UI show it) and `req_id` the file's name without
+`.wav`. Its answer echoes all three, and is only taken if they match a recording that still exists and the homeboard
+its `.json` says recorded it. What it understood (`text`, `confidence`) is added to the recording's `.json` as
+`transcription`; if it couldn't transcribe it (`transcription_failed`), `transcription` is `{"error"}` instead, and
+the device is sent an empty transcription, so it says nothing was understood rather than wait until it gives up. As it is sent, the homeboard is told on
+`<prefix>/cmd/voice/processing` (`{"id"}`), so it shows "Transcribing…" rather than waiting in silence. The text goes back to the homeboard that recorded it, on
 `<prefix>/cmd/voice/transcription` with the request's `id` (empty when nothing was understood), as soon as it
 arrives. Requests in flight share nothing but ZmwSpeechToText, so several devices can ask at once. Sending
 `cmd/voice/result` is still to do.
@@ -1784,7 +1787,7 @@ _No parameters._
 
 #### `<device_name>/stats`
 
-Periodically published stats for each online Shelly plug
+Periodically published stats for each online Shelly plug with a known name
 
 | Param | Description |
 |-------|-------------|
@@ -1825,15 +1828,15 @@ Service description
 # ZmwSms
 
 Sends SMS for other services, over Telegram and WhatsApp. Services don't pick a backend: they send an SMS tagged
-with who sends it (`msg_source`) and why (`msg_reason`), and this service decides which backends deliver it. SMS
+with who sends it (`msg_source`) and why (`msg_reason`), and this service decides which backend delivers it. SMS
 commands and voice messages users send are relayed back over this service's topic.
 
 ## Configuration
 
 | Key | Description |
 |-----|-------------|
-| `default_service` | Backend (or list of backends) for SMS that match no `service_filter` entry |
-| `service_filter` | List of `{reason_or_source: backend or [backends]}`; see Routing |
+| `default_service` | Backend for SMS that match no `service_filter` entry |
+| `service_filter` | List of `{reason_or_source: backend}`; see Routing |
 | `msg_history_len` | Number of sent, and received, SMS to keep in history |
 | `allowed_paths` | Dirs `send_photo` may upload files from (eg cam snapshots); paths elsewhere are rejected |
 | `telegram` | Telegram backend config (see below), `null` to disable it |
@@ -1852,7 +1855,6 @@ Routing an SMS to a disabled backend is a startup error.
 | `reason_map_chat` | Map of `msg_reason` to chat ID, for SMS that go to another chat |
 | `short_poll_interval_secs` | Polling interval when active |
 | `long_poll_interval_secs` | Polling interval when idle |
-| `msg_history_len` | Number of messages the bot keeps in its own history |
 | `voice_download_path` | Directory for downloaded voice/audio files, in the shared scratch dir |
 
 ### WhatsApp
@@ -1869,20 +1871,19 @@ warning. It takes considerable setup on the Facebook developer dashboard: see `w
 
 ## Routing
 
-For each SMS, the first `service_filter` entry whose key is its `msg_reason` or its `msg_source` picks the backends;
-with no match, `default_service` does. A route can be a backend, a list of them, or `[]` to drop the SMS. For example:
+Each SMS goes to one backend: the first `service_filter` entry whose key is its `msg_reason` or its `msg_source` picks
+it; with no match, `default_service` does. For example:
 
 ```json
 "default_service": "telegram",
 "service_filter": [
-  {"doorbell": ["whatsapp", "telegram"]},
-  {"zmw_doorman": "whatsapp"},
-  {"heating_state": []}
+  {"doorbell": "telegram"},
+  {"zmw_doorman": "whatsapp"}
 ]
 ```
 
-sends the doorbell to both backends, everything else from ZmwDoorman to WhatsApp, drops heating SMS, and sends
-anything else to Telegram.
+sends the doorbell to Telegram, everything else from ZmwDoorman to WhatsApp, and anything else to Telegram. Put the
+most specific entries first.
 
 Every SMS this service relays (`on_command/<cmd>`, `on_voice`) gets a `msg_id`. An SMS sent with `in_reply_to` set to
 one skips routing, and goes back to the backend that SMS came from. Only the latest SMS are remembered: a reply to an
@@ -1918,8 +1919,8 @@ send SMS.
 ## Rate Limiting
 
 Each backend sends at most 3 SMS per 60 seconds. If the limit is exceeded, further SMS are dropped and the cooldown
-resets with each attempt (i.e. the window only expires after 60 seconds of silence). Sent SMS record the backends
-that actually sent them.
+resets with each attempt (i.e. the window only expires after 60 seconds of silence). Sent SMS record whether their
+backend actually sent them.
 
 Telegram's incoming messages over 2048 chars or 500 words are dropped. This overrides pytelegrambot's own, much lower,
 limits (150 chars / 20 words), so bots can send long commands (eg `/bot_shout` with a daily report).
@@ -1972,7 +1973,7 @@ Send photo
 | `path` | Local file path to the image |
 | `msg?` | Caption |
 | `msg_source` | Service sending this message (eg zmw_doorman) |
-| `msg_reason` | Why it's sent (eg doorbell); picks the backends, with msg_source |
+| `msg_reason` | Why it's sent (eg doorbell); picks the backend, with msg_source |
 | `in_reply_to?` | msg_id of the SMS this answers: goes back to its backend, not routed |
 
 #### `send_text`
@@ -1983,7 +1984,7 @@ Send text
 |-------|-------------|
 | `msg` | Text |
 | `msg_source` | Service sending this message (eg zmw_doorman) |
-| `msg_reason` | Why it's sent (eg doorbell); picks the backends, with msg_source |
+| `msg_reason` | Why it's sent (eg doorbell); picks the backend, with msg_source |
 | `in_reply_to?` | msg_id of the SMS this answers: goes back to its backend, not routed |
 
 #### `get_history`
@@ -2025,7 +2026,7 @@ Voice message received over SMS (max 60s)
 
 Sent SMS, latest last
 
-Payload: `[{'time': 'ISO timestamp', 'type': 'text|photo', 'msg_source': 'Sender', 'msg_reason': 'Reason', 'backends': 'Where it was routed', 'sent_over': 'Backends that sent it (not rate limited)', 'msg': 'Text or caption', 'path?': 'Photo'}]`
+Payload: `[{'time': 'ISO timestamp', 'type': 'text|photo', 'msg_source': 'Sender', 'msg_reason': 'Reason', 'backend': 'Where it was routed', 'sent': "False if the backend didn't send it (eg rate limited)", 'msg': 'Text or caption', 'path?': 'Photo'}]`
 
 # ZmwSonosCtrl
 
@@ -2360,11 +2361,9 @@ Offline speech-to-text service using NVIDIA's Canary 180M flash model (int8, thr
 
 | Key | Description |
 |-----|-------------|
-| `stt.model` | sherpa-onnx Canary model name (default: `sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8`), downloaded from sherpa-onnx's `asr-models` release into `./stt_model` |
 | `stt.src_lang` | Language of the audio (default: `en`). Options: `en`, `es`, `de`, `fr`. Canary doesn't auto-detect, but with `en` it still translates Spanish |
 | `stt.tgt_lang` | Language of the output text (default: `en`). Different from `src_lang` means translate |
 | `stt.num_threads` | CPU threads for inference (default: `4`) |
-| `stt.local_files_only` | If `false`, the model is downloaded at start when missing (once downloaded, no network access). If `true`, a missing model is an error |
 
 ## Dependencies
 
@@ -2373,14 +2372,34 @@ Offline speech-to-text service using NVIDIA's Canary 180M flash model (int8, thr
 ## WWW
 
 - `/` -- Monitoring UI (served from `www/` directory)
-- `POST /transcribe` -- Upload raw audio bytes, returns JSON `{source, file, text, confidence}`
-- `GET /history` -- Last 20 transcription results as a JSON array
+- `POST /transcribe` -- Upload raw audio bytes, returns JSON `{source, req_id, file, text, confidence, audio_s, transcribe_s}`, or a 422 with `{source, req_id, file, error}` (also announced as `transcription_failed`) if it can't be decoded
+- `GET /history` -- Last 20 transcription results as a JSON array, failures included (with `error` instead of `text`). Entries with a file also have `file_shown` (the path relative to its `allowed_paths` dir's parent, eg
+  `tmp/zmw_homeboard_wakeword/x.wav`) and `file_downloadable` (whether `/audio` can serve it), for the UI; the MQTT history doesn't
+- `GET /audio?path=<file>` -- Download the audio of a history entry: only files in the history, and in `allowed_paths`
+
+## Who asked
+
+An MQTT `transcribe` request may say who sent it, in `source` (eg `homeboard/kitchen`; `mqtt` if missing), and carry
+an id of its own, `req_id` (a string or an int; null if missing). Both are echoed back as they came, in the
+`transcription` announcement and in the history, and the UI shows them, so a requester can check an answer is for it.
+Several requests can be in flight (they're decoded one at a time); each answer carries its own `file`, `source` and
+`req_id`, in whatever order they finish.
+
+A request that can't be transcribed (path not in `allowed_paths`, no such file, audio that can't be decoded, no path
+at all) gets a `transcription_failed` announcement instead, `{source, req_id, file, error}`, so its requester
+needn't wait. Silence isn't a failure: it's a `transcription` with empty `text`.
+
+Nor is speech the model didn't understand, which is also an empty `text`. When Canary finds no speech it wants to end
+the transcript at once, and sherpa-onnx then forces some token out: that comes back as punctuation only (usually `.`),
+or on some very quiet clips as one token repeated (`T T T T ...`). Both are turned into an empty `text`. It also
+happens on some clips with clear speech (about 1 in 8 of the wake word recordings tried): the requester should treat
+an empty text as "not understood, say it again".
 
 `confidence` keeps its keys (`language`, `language_prob`, `avg_log_prob`, `no_speech_prob`), but they're all `null`: Canary, through sherpa-onnx, doesn't report them.
 
 ## Model Loading
 
-The STT model is loaded in a background thread at startup. If loading fails (e.g., `local_files_only` is `true` but the model has not been downloaded), the service stays running but all transcription requests are rejected with a warning. To download the model for the first time, set `local_files_only` to `false` and restart the service.
+The STT model is loaded from disk at startup, before the service connects to MQTT; the service never downloads anything. Before the first start, run `make download_model` in the service's source dir: it puts the model (fixed, Canary 180M flash int8 from sherpa-onnx's `asr-models` release) in `stt_model/` in the run dir, and does nothing if it's already there. If the model is missing or fails to load, the service logs why and exits, and systemd keeps restarting it until it's fixed.
 
 ## MQTT
 
@@ -2390,12 +2409,14 @@ The STT model is loaded in a background thread at startup. If loading fails (e.g
 
 #### `transcribe`
 
-Transcribe audio
+Transcribe audio. Answered with a transcription, or transcription_failed
 
 | Param | Description |
 |-------|-------------|
 | `wav_path?` | (preferred) Local path to WAV |
 | `path?` | (fallback) Local path to audio |
+| `source?` | Who asked (eg homeboard/kitchen), echoed back and shown in the history; default mqtt |
+| `req_id?` | The requester's own id for this request (string or int), echoed back |
 
 #### `get_history`
 
@@ -2411,16 +2432,30 @@ A transcription completed
 
 | Param | Description |
 |-------|-------------|
-| `source` | http|mqtt|sms |
+| `source` | http|sms|mqtt, or the request's source |
+| `req_id` | The request's req_id, or null |
 | `file?` | Path to file |
-| `text` | Result |
+| `text` | Result; empty if nothing was understood |
 | `confidence` | {'language': "Detected lang (null: Canary doesn't report it)", 'language_prob': 'Lang confidence (null)', 'avg_log_prob': 'Transcription confidence (null)', 'no_speech_prob': 'Probability of no speech (null)'} |
+| `audio_s` | Length of the audio, in seconds |
+| `transcribe_s` | Time it took to transcribe it (decoding included), in seconds |
+
+#### `transcription_failed`
+
+A transcribe request (or an SMS voice note, or an HTTP upload) couldn't be transcribed: path not allowed, no such file, or the audio couldn't be decoded. Not for audio with nothing understood: that's a transcription with empty text
+
+| Param | Description |
+|-------|-------------|
+| `source` | As in transcription |
+| `req_id` | As in transcription |
+| `file` | Path to file, or null if the request had none |
+| `error` | Why |
 
 #### `get_history_reply`
 
-Transcription history
+Transcription history, failures included (those have error instead of text)
 
-Payload: `[{'source': 'http|mqtt|sms', 'file': 'Path', 'text': 'Result', 'confidence': 'Confidence metrics'}]`
+Payload: `[{'source': 'Who asked', 'req_id': "The request's req_id, or null", 'file': 'Path', 'text': 'Result', 'confidence': 'Confidence metrics', 'audio_s': 'Audio length (s)', 'transcribe_s': 'Transcription time (s)', 'error?': 'Why it failed'}]`
 
 #### `get_mqtt_description_reply`
 
@@ -2822,121 +2857,6 @@ Service description
 | `commands` | {} |
 | `announcements` | {} |
 
-# ZmwTelegram
-
-MQTT-to-Telegram bridge for bidirectional messaging. Runs a long-polling Telegram bot that relays commands and voice messages over MQTT, and allows other services to send text or photos through Telegram.
-
-## Configuration
-
-| Key | Description |
-|-----|-------------|
-| `tok` | Telegram bot API token |
-| `bot_name` | Display name for the bot |
-| `bcast_chat_id` | Default chat ID for outgoing messages |
-| `accepted_chat_ids` | List of chat IDs the bot will respond to |
-| `topic_map_chat` | Map of topic names to chat IDs for routing messages to specific chats |
-| `short_poll_interval_secs` | Polling interval when active |
-| `long_poll_interval_secs` | Polling interval when idle |
-| `msg_history_len` | Number of messages to keep in history |
-| `voice_download_path` | Directory for downloaded voice/audio files |
-
-## WWW
-
-- `/` - React monitoring UI (served from `www/` directory)
-- `/messages` - JSON array of message history (sent and received)
-
-## Rate Limiting
-
-Outgoing messages are rate-limited to 3 messages per 60 seconds. If the limit is exceeded, further messages are dropped and the cooldown resets with each attempt (i.e. the window only expires after 60 seconds of silence).
-
-Incoming messages over 2048 chars or 500 words are dropped. This overrides pytelegrambot's own, much lower, limits (150 chars / 20 words), so bots can send long commands (eg `/bot_shout` with a daily report).
-
-## Voice Processing
-
-Voice and audio messages are downloaded and transcoded to WAV (PCM 16-bit, 16kHz mono) for STT compatibility. Constraints:
-- Messages longer than 60 seconds are dropped
-- Transcoded WAV files larger than 5MB are discarded
-- At most 30 voice files are kept on disk; oldest are cleaned up automatically
-- Supported input formats: OGG, MP3, M4A, WAV, FLAC, AAC
-
-## Built-in Telegram Commands
-
-- `/ping` - Replies with PONG, or echoes back arguments
-- `/stfu <minutes>` - Suppresses all outgoing messages for N minutes (default 10)
-
-## MQTT
-
-**Topic:** `zmw_telegram`
-
-### Commands
-
-#### `register_command`
-
-Register a Telegram bot command that will be relayed over MQTT when invoked
-
-| Param | Description |
-|-------|-------------|
-| `cmd` | Command name (without /) |
-| `descr` | Description |
-
-#### `send_photo`
-
-Send photo
-
-| Param | Description |
-|-------|-------------|
-| `path` | Local file path to the image |
-| `msg?` | Caption |
-| `topic?` | Service maps to topic_map_chat |
-
-#### `send_text`
-
-Send text
-
-| Param | Description |
-|-------|-------------|
-| `msg` | Text |
-| `topic?` | Service maps to topic_map_chat |
-
-#### `get_history`
-
-Get messages history. Response on get_history_reply
-
-_No parameters._
-
-### Announcements
-
-#### `on_command/<cmd>`
-
-User invoked <cmd> over Telegram
-
-| Param | Description |
-|-------|-------------|
-| `cmd` | Command name |
-| `cmd_args` | User args |
-| `from` | Sender |
-| `chat` | Chat info |
-
-#### `on_voice`
-
-Published when voice/audio received (max 60s)
-
-| Param | Description |
-|-------|-------------|
-| `path` | Original audio file path |
-| `wav_path` | Transcoded WAV path (null if failed) |
-| `from_id` | Sender ID |
-| `from_name` | Sender name |
-| `chat_id` | Chat ID |
-| `duration` | Duration (seconds) |
-| `original_mime_type` | original audio MIME |
-
-#### `get_history_reply`
-
-Messages list
-
-Payload: `[{'timestamp': 'ISO timestamp', 'direction': 'sent|received', 'message': 'Content'}]`
-
 # ZmwTextToSpeech
 
 Offline text-to-speech service using [Piper TTS](https://github.com/rhasspy/piper). Receives text via MQTT, generates an mp3 file, and publishes the asset path back. Supports multiple voices and languages with automatic voice resolution.
@@ -3231,60 +3151,3 @@ Response to inject_clip
 |-------|-------------|
 | `session_id` | Session started, or null |
 | `error` | Why it wasn't started, or null |
-
-# ZmwWhatsapp
-
-MQTT-to-WhatsApp bridge for sending photos and messages via the WhatsApp Business Cloud API. Uses Facebook's Graph API to upload media and send template-based messages to configured phone numbers.
-
-## Configuration
-
-| Key | Description |
-|-----|-------------|
-| `tok` | WhatsApp Business API permanent access token |
-| `from_number` | Origin phone number ID (from the Facebook developer dashboard) |
-| `notify_targets` | List of target phone numbers to send messages to |
-| `msg_history_len` | Number of message events to keep in history |
-
-## WWW
-
-- `/` - Monitoring UI (served from `www/` directory)
-- `/messages` - JSON array of message history events
-
-## Rate Limiting
-
-Outgoing messages are rate-limited to 3 messages per 60 seconds. If the limit is exceeded, further messages are dropped and the cooldown resets with each attempt (i.e. the window only expires after 60 seconds of silence).
-
-## Notes
-
-- Text messages (`send_text`) are not yet implemented; the command is accepted but logs a warning and records the attempt.
-- Photos are sent via WhatsApp template messages (`sample_purchase_feedback` by default), because the API does not allow sending standalone images to users who haven't recently interacted with the bot.
-- Considerable setup is required on the Facebook developer dashboard (developer account, business app, WhatsApp integration, phone number enrollment, permanent token). See `whatsapp.py` for detailed setup instructions.
-
-## MQTT
-
-**Topic:** `zmw_whatsapp`
-
-### Commands
-
-#### `send_photo`
-
-Send photo
-
-| Param | Description |
-|-------|-------------|
-| `path` | Local path to image |
-| `msg?` | Caption |
-
-#### `get_history`
-
-Message history. Response on get_history_reply
-
-_No parameters._
-
-### Announcements
-
-#### `get_history_reply`
-
-Message list
-
-Payload: `[{'timestamp': 'ISO timestamp', 'direction': 'sent', 'type': 'photo|text', '...': 'Extra info'}]`

@@ -51,7 +51,7 @@ _No parameters._
 
 #### `<device_name>/stats`
 
-Periodically published stats for each online Shelly plug
+Periodically published stats for each online Shelly plug with a known name
 
 | Param | Description |
 |-------|-------------|
