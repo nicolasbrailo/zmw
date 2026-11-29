@@ -977,8 +977,9 @@ class HomeboardWakewords extends React.Component {
     return parts.join(', ');
   }
 
-  // Null until ZmwSpeechToText answers, which it never does when it can't
-  // transcribe (eg its model isn't loaded): then it just stays that way
+  // Null until ZmwSpeechToText answers (or if it isn't running): it answers
+  // every request, with an error when it couldn't transcribe it (eg the file
+  // can't be decoded), or a text that's empty when nothing was understood
   static renderTranscription(t) {
     if (!t || typeof t !== 'object') return (<em>no transcription</em>);
     if (t.error) return (<span className="text-error">Failed: {String(t.error)}</span>);

@@ -5,8 +5,9 @@ name = "pypi"
 
 [packages]
 zzmw-lib = {path = "../zzmw_lib", editable = true}
-faster-whisper = "*"
-av = "<19"
+sherpa-onnx = "*"
+av = "*"
+numpy = "*"
 
 [dev-packages]
 pylint = "*"

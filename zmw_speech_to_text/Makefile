@@ -3,7 +3,22 @@ include ../common.mk
 listen:
 	mosquitto_sub -v -t 'zmw_speech_to_text/transcription'
 
-# faster-whisper 1.2.1 calls av.open(metadata_errors=...), which PyAV 19 dropped
 rebuild_deps: pipenv_rebuild_deps_base
-	pipenv install faster-whisper "av<19"
+	pipenv install sherpa-onnx av numpy
 
+# The service only loads its model from disk (it never downloads): this puts it in the service's run dir. Skipped if
+# it's already there. The model is fixed (stt.py's _MODEL): keep both in sync
+STT_MODEL = sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8
+STT_MODEL_DIR = /home/$(USER)/run/baticasa/$(notdir $(CURDIR))/stt_model
+
+.PHONY: download_model
+download_model: $(STT_MODEL_DIR)/$(STT_MODEL)
+
+$(STT_MODEL_DIR)/$(STT_MODEL):
+	@# Extracted next to the final dir and then moved in, so a failed download doesn't leave a partial model
+	rm -rf "$(STT_MODEL_DIR)/.download"
+	mkdir -p "$(STT_MODEL_DIR)/.download"
+	curl -fL --progress-bar "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$(STT_MODEL).tar.bz2" \
+		| tar xj -C "$(STT_MODEL_DIR)/.download"
+	mv "$(STT_MODEL_DIR)/.download/$(STT_MODEL)" "$(STT_MODEL_DIR)/"
+	rm -rf "$(STT_MODEL_DIR)/.download"

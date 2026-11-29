@@ -45,17 +45,34 @@ class SpeechToText extends React.Component {
             {this.state.history.map((entry, idx) => (
               <li key={idx}>
                 <div className="entry-head">
+                  {/* Who asked: http, sms, or what an MQTT request said (eg homeboard/kitchen) */}
                   <span className="entry-title">
                     {entry.source}
                   </span>
-                  {entry.file && (
+                  {entry.req_id != null && (
                     <span className="entry-meta">
-                      {entry.file}
+                      request {String(entry.req_id)}
+                    </span>
+                  )}
+                  {entry.transcribe_s != null && (
+                    <span className="entry-meta">
+                      {entry.transcribe_s.toFixed(2)}s for {entry.audio_s.toFixed(1)}s of audio
+                    </span>
+                  )}
+                  {entry.file && (
+                    <span className="entry-meta" title={entry.file}>
+                      {entry.file_downloadable
+                        ? <a href={`/audio?path=${encodeURIComponent(entry.file)}`} download>
+                            {entry.file_shown || entry.file}
+                          </a>
+                        : (entry.file_shown || entry.file)}
                     </span>
                   )}
                 </div>
                 <div className="entry-body">
-                  {entry.text || <em className="text-secondary">(empty)</em>}
+                  {entry.error
+                    ? <span className="text-error">Failed: {entry.error}</span>
+                    : (entry.text || <em className="text-secondary">(empty)</em>)}
                 </div>
               </li>
             ))}

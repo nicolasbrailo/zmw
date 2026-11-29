@@ -1,102 +1,125 @@
 import unittest
 from unittest.mock import patch, MagicMock
 
+import numpy as np
 
-class FakeSegment:
-    def __init__(self, text, avg_logprob=-0.3, no_speech_prob=0.01):
-        self.text = text
-        self.avg_logprob = avg_logprob
-        self.no_speech_prob = no_speech_prob
+MODEL = 'sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8'
 
 
-def fake_info(language='en', language_probability=0.95):
-    info = MagicMock()
-    info.language = language
-    info.language_probability = language_probability
-    return info
+def fake_recognizer(mock_sherpa, text):
+    rec = mock_sherpa.OfflineRecognizer.from_nemo_canary.return_value
+    stream = rec.create_stream.return_value
+    stream.result.text = text
+    return rec, stream
 
 
 class TestStt(unittest.TestCase):
-    @patch('stt.WhisperModel')
-    def test_construct_default_config(self, mock_model_cls):
+    @patch('stt.os.path.isdir', return_value=True)
+    @patch('stt.sherpa_onnx')
+    def test_construct_default_config(self, mock_sherpa, _mock_isdir):
         from stt import Stt
-        stt = Stt({'local_files_only': True})
-        mock_model_cls.assert_called_once_with('tiny.en', compute_type='int8',
-                                               download_root='./stt_model',
-                                               local_files_only=True)
+        Stt({})
+        kwargs = mock_sherpa.OfflineRecognizer.from_nemo_canary.call_args.kwargs
+        self.assertEqual(kwargs['encoder'], f'./stt_model/{MODEL}/encoder.int8.onnx')
+        self.assertEqual(kwargs['decoder'], f'./stt_model/{MODEL}/decoder.int8.onnx')
+        self.assertEqual(kwargs['tokens'], f'./stt_model/{MODEL}/tokens.txt')
+        self.assertEqual(kwargs['src_lang'], 'en')
+        self.assertEqual(kwargs['tgt_lang'], 'en')
+        self.assertEqual(kwargs['num_threads'], 4)
 
-    @patch('stt.WhisperModel')
-    def test_construct_custom_config(self, mock_model_cls):
+    @patch('stt.os.path.isdir', return_value=True)
+    @patch('stt.sherpa_onnx')
+    def test_construct_custom_config(self, mock_sherpa, _mock_isdir):
         from stt import Stt
-        stt = Stt({'model_size': 'base.en', 'compute_type': 'float16',
-                    'language': 'es', 'beam_size': 3, 'local_files_only': False})
-        mock_model_cls.assert_called_once_with('base.en', compute_type='float16',
-                                               download_root='./stt_model',
-                                               local_files_only=False)
-        self.assertEqual(stt._language, 'es')
-        self.assertEqual(stt._beam_size, 3)
+        Stt({'src_lang': 'es', 'tgt_lang': 'en', 'num_threads': 2})
+        kwargs = mock_sherpa.OfflineRecognizer.from_nemo_canary.call_args.kwargs
+        self.assertEqual(kwargs['src_lang'], 'es')
+        self.assertEqual(kwargs['num_threads'], 2)
 
-    def test_construct_missing_local_files_only_raises(self):
+    @patch('stt.os.path.isdir', return_value=False)
+    @patch('stt.sherpa_onnx')
+    def test_missing_model_raises(self, mock_sherpa, _mock_isdir):
         from stt import Stt
-        with self.assertRaises(KeyError):
+        with self.assertRaises(FileNotFoundError) as ctx:
             Stt({})
+        self.assertIn(f'stt_model/{MODEL}', str(ctx.exception))
+        self.assertIn('make download_model', str(ctx.exception))
+        mock_sherpa.OfflineRecognizer.from_nemo_canary.assert_not_called()
 
+    @patch('stt._decode_audio', return_value=np.ones(32000, dtype=np.float32))
     @patch('stt.os.path.isfile', return_value=True)
-    @patch('stt.WhisperModel')
-    def test_transcribe_file(self, mock_model_cls, _mock_isfile):
+    @patch('stt.os.path.isdir', return_value=True)
+    @patch('stt.sherpa_onnx')
+    def test_transcribe_file(self, mock_sherpa, _mock_isdir, _mock_isfile, mock_decode):
         from stt import Stt
-        mock_model = mock_model_cls.return_value
-        mock_model.transcribe.return_value = (
-            iter([FakeSegment(" hello ", -0.25, 0.02), FakeSegment(" world ", -0.35, 0.01)]),
-            fake_info('en', 0.98),
-        )
-        stt = Stt({'local_files_only': True})
-        text, confidence = stt.transcribe_file('/tmp/test.wav')
+        rec, stream = fake_recognizer(mock_sherpa, ' hello world ')
+        stt = Stt({})
+        text, confidence, timing = stt.transcribe_file('/tmp/test.wav')
         self.assertEqual(text, 'hello world')
-        self.assertEqual(confidence['language'], 'en')
-        self.assertEqual(confidence['language_prob'], 0.98)
-        self.assertAlmostEqual(confidence['avg_log_prob'], -0.3, places=3)
-        self.assertAlmostEqual(confidence['no_speech_prob'], 0.015, places=3)
-        mock_model.transcribe.assert_called_once()
-        args, kwargs = mock_model.transcribe.call_args
-        self.assertEqual(args[0], '/tmp/test.wav')
-        self.assertEqual(kwargs['language'], 'en')
-        self.assertEqual(kwargs['beam_size'], 5)
+        self.assertEqual(timing['audio_s'], 2.0)
+        self.assertGreaterEqual(timing['transcribe_s'], 0)
+        self.assertEqual(set(confidence), {'language', 'language_prob', 'avg_log_prob', 'no_speech_prob'})
+        self.assertTrue(all(v is None for v in confidence.values()))
+        mock_decode.assert_called_once_with('/tmp/test.wav')
+        self.assertEqual(stream.accept_waveform.call_args.args[0], 16000)
+        rec.decode_stream.assert_called_once_with(stream)
 
     @patch('stt.os.path.isfile', return_value=False)
-    @patch('stt.WhisperModel')
-    def test_transcribe_file_not_found(self, mock_model_cls, _mock_isfile):
+    @patch('stt.os.path.isdir', return_value=True)
+    @patch('stt.sherpa_onnx')
+    def test_transcribe_file_not_found(self, mock_sherpa, _mock_isdir, _mock_isfile):
         from stt import Stt
-        stt = Stt({'local_files_only': True})
+        rec, _ = fake_recognizer(mock_sherpa, 'x')
+        stt = Stt({})
         result = stt.transcribe_file('/tmp/nonexistent.wav')
         self.assertIsNone(result)
-        mock_model_cls.return_value.transcribe.assert_not_called()
+        rec.decode_stream.assert_not_called()
 
-    @patch('stt.WhisperModel')
-    def test_transcribe_bytes(self, mock_model_cls):
+    @patch('stt._decode_audio', return_value=np.ones(16000, dtype=np.float32))
+    @patch('stt.os.path.isdir', return_value=True)
+    @patch('stt.sherpa_onnx')
+    def test_transcribe_bytes(self, mock_sherpa, _mock_isdir, mock_decode):
         from stt import Stt
-        mock_model = mock_model_cls.return_value
-        mock_model.transcribe.return_value = (
-            iter([FakeSegment("test transcription")]),
-            fake_info(),
-        )
-        stt = Stt({'local_files_only': True})
-        text, confidence = stt.transcribe_bytes(b'\x00\x01\x02\x03')
+        rec, _ = fake_recognizer(mock_sherpa, 'test transcription')
+        stt = Stt({})
+        text, confidence, _ = stt.transcribe_bytes(b'\x00\x01\x02\x03')
         self.assertEqual(text, 'test transcription')
         self.assertIn('language', confidence)
-        mock_model.transcribe.assert_called_once()
+        self.assertEqual(mock_decode.call_args.args[0].read(), b'\x00\x01\x02\x03')
+        rec.decode_stream.assert_called_once()
 
+    @patch('stt._decode_audio', return_value=np.zeros(0, dtype=np.float32))
     @patch('stt.os.path.isfile', return_value=True)
-    @patch('stt.WhisperModel')
-    def test_transcribe_empty_audio(self, mock_model_cls, _mock_isfile):
+    @patch('stt.os.path.isdir', return_value=True)
+    @patch('stt.sherpa_onnx')
+    def test_transcribe_empty_audio(self, mock_sherpa, _mock_isdir, _mock_isfile, _mock_decode):
         from stt import Stt
-        mock_model = mock_model_cls.return_value
-        mock_model.transcribe.return_value = (iter([]), fake_info())
-        stt = Stt({'local_files_only': True})
-        text, confidence = stt.transcribe_file('/tmp/silence.wav')
+        rec, _ = fake_recognizer(mock_sherpa, 'should not be used')
+        stt = Stt({})
+        text, confidence, timing = stt.transcribe_file('/tmp/silence.wav')
         self.assertEqual(text, '')
+        self.assertEqual(timing['audio_s'], 0)
         self.assertIsNone(confidence['avg_log_prob'])
-        self.assertIsNone(confidence['no_speech_prob'])
+        rec.decode_stream.assert_not_called()
+
+    @patch('stt._decode_audio', return_value=np.ones(16000, dtype=np.float32))
+    @patch('stt.os.path.isfile', return_value=True)
+    @patch('stt.os.path.isdir', return_value=True)
+    @patch('stt.sherpa_onnx')
+    def test_nothing_understood_is_empty(self, mock_sherpa, _mock_isdir, _mock_isfile, _mock_decode):
+        from stt import Stt
+        _, stream = fake_recognizer(mock_sherpa, '')
+        stt = Stt({})
+        # What Canary said for wake word recordings it didn't understand
+        for said in ['.', ' . ', '?!', '"', 'T ' * 40]:
+            stream.result.text = said
+            text, _, _ = stt.transcribe_file('/tmp/test.wav')
+            self.assertEqual(text, '', repr(said))
+
+    def test_understood_keeps_real_text(self):
+        from stt import _understood
+        for said in ['Stop music.', 'Hello.', '100%', 'No, no, no, no, no, no, no, no.', 'go go go']:
+            self.assertEqual(_understood(said), said)
 
 
 if __name__ == '__main__':
