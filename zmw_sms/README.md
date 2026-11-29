@@ -1,7 +1,7 @@
 # ZmwSms
 
-Sends SMS for other services, over Telegram and WhatsApp. Services don't pick a backend: they send an SMS tagged
-with who sends it (`msg_source`) and why (`msg_reason`), and this service decides which backend delivers it. SMS
+Sends SMS for other services, over Telegram, WhatsApp and Delta Chat. Services don't pick a backend: they send an SMS
+tagged with who sends it (`msg_source`) and why (`msg_reason`), and this service decides which backend delivers it. SMS
 commands and voice messages users send are relayed back over this service's topic.
 
 ## Configuration
@@ -14,6 +14,7 @@ commands and voice messages users send are relayed back over this service's topi
 | `allowed_paths` | Dirs `send_photo` may upload files from (eg cam snapshots); paths elsewhere are rejected |
 | `telegram` | Telegram backend config (see below), `null` to disable it |
 | `whatsapp` | WhatsApp backend config (see below), `null` to disable it |
+| `deltachat` | Delta Chat backend config (see below), `null` to disable it |
 
 Routing an SMS to a disabled backend is a startup error.
 
@@ -41,6 +42,37 @@ Routing an SMS to a disabled backend is a startup error.
 WhatsApp only sends photos, as template messages (`sample_purchase_feedback` by default): the API doesn't allow
 standalone images to users who haven't recently interacted with the bot. Text isn't implemented, and is dropped with a
 warning. It takes considerable setup on the Facebook developer dashboard: see `whatsapp.py`.
+
+### Delta Chat
+
+| Key | Description |
+|-----|-------------|
+| `addr` | The bot's address (see Setup) |
+| `password` | The bot's password on its relay |
+| `private_key_b64` | The bot's private key: base64 of the binary key, as Delta Chat stores it |
+| `bot_name` | Display name for the bot |
+| `bcast_chat_id` | Chat ID SMS go to (eg a family group) |
+| `accepted_addrs` | Addresses the bot takes commands and voice messages from; everyone else is ignored |
+| `reason_map_chat` | Map of `msg_reason` to chat ID, for SMS that go to another chat |
+| `voice_download_path` | Directory voice messages are copied to, in the shared scratch dir |
+
+The bot runs the Delta Chat core, `deltachat-rpc-server` (a Rust binary from PyPI, pinned with its hash in
+`Pipfile.lock`), as a child process, talking JSON-RPC over its stdin/stdout. The core keeps its state (message
+history, contacts, chats, and a copy of the key) in `deltachat_accounts/`, in the run dir. That dir is disposable: if
+it's missing, the service makes the account again from `config.json`. Losing it loses the bot's history, and changes
+its chat ids: update `bcast_chat_id` (and `reason_map_chat`) once the group is back. The core shares this service's
+sandbox, so it can read the Telegram and WhatsApp tokens too.
+
+Setup: make the bot's profile in the Delta Chat app, and hand its credentials to this service:
+1. In Delta Chat on a phone, add a new profile for the bot (not your own: the bot's messages would come from you, so
+   they wouldn't notify you). Set its name, create the family group, and invite everyone to it.
+2. Export the profile's backup (Settings, Chats and media, Export backup; no passphrase), and copy it to this host.
+3. `make print_dchat_creds DCHAT_BACKUP=<file>` prints its `addr`, `password` and `private_key_b64`: put them in the
+   `deltachat` section of `config.json`. Then delete the backup, and remove the bot's profile from the phone, so only
+   this service uses the account.
+4. Start zmw_sms: it sets up the account, and logs its invite link (to add people later).
+5. Post something in the group: the service logs the message's sender and chat id. The chat id goes in
+   `bcast_chat_id`, the family's addresses in `accepted_addrs`.
 
 ## Routing
 
@@ -100,19 +132,21 @@ limits (150 chars / 20 words), so bots can send long commands (eg `/bot_shout` w
 
 ## Commands and voice messages
 
-`register_command` registers an SMS command in every backend that supports commands (Telegram). When a user invokes
-one, it's announced as `on_command/<cmd>`, with its `msg_id`.
+`register_command` registers an SMS command in every backend that supports commands (Telegram, Delta Chat). When a
+user invokes one, it's announced as `on_command/<cmd>`, with its `msg_id`. Delta Chat has no command menu: a message
+starting with `/` is a command, and `/help` lists them.
 
-Telegram voice and audio messages are downloaded and transcoded to WAV (PCM 16-bit, 16kHz mono) for STT, and announced
+Telegram and Delta Chat voice and audio messages are downloaded and transcoded to WAV (PCM 16-bit, 16kHz mono) for STT, and announced
 as `on_voice`, also with its `msg_id`:
 - Messages longer than 60 seconds are dropped
 - Transcoded WAV files larger than 5MB are discarded
 - At most 30 voice files are kept on disk; oldest are cleaned up automatically
 - Supported input formats: OGG, MP3, M4A, WAV, FLAC, AAC
 
-Built-in Telegram commands:
+Built-in Telegram and Delta Chat commands:
 - `/ping` - Replies with PONG, or echoes back arguments
-- `/stfu <minutes>` - Suppresses all outgoing Telegram SMS for N minutes (default 10)
+- `/stfu <minutes>` - Suppresses all outgoing SMS of that backend for N minutes (default 10)
+- `/help` - Lists commands (Delta Chat only: Telegram shows its command menu)
 
 ## WWW
 

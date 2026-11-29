@@ -1,7 +1,7 @@
 """ Decides which SMS backend a message goes to, from its msg_source and msg_reason """
 
 # Backend names, as used in config
-BACKENDS = ('telegram', 'whatsapp')
+BACKENDS = ('telegram', 'whatsapp', 'deltachat')
 
 
 def _check_backend(backend, what):

@@ -6,6 +6,7 @@ from collections import deque
 
 from zzmw_lib.logs import build_logger
 
+from deltachat_bot import DeltaChatBot
 from telegram_bot import TelBot
 from whatsapp import WhatsApp
 
@@ -157,3 +158,37 @@ class WhatsappBackend(SmsBackend):
     def register_command(self, cmd, _descr):
         pass
 
+
+
+class DeltaChatBackend(SmsBackend):
+    """ Sends SMS over a Delta Chat bot, and relays the commands and voice messages accepted senders send it """
+    name = 'deltachat'
+
+    def __init__(self, cfg, photos_allowlist, on_command, on_voice):
+        """
+        Args:
+            cfg: The 'deltachat' section of the config
+            on_command: fn(cmd, msg), when a user invokes a registered command
+            on_voice: fn(voice_data), when a user sends a voice message
+        """
+        super().__init__(photos_allowlist)
+        self._bcast_chat_id = cfg['bcast_chat_id']
+        self._reason_map_chat = cfg['reason_map_chat']
+        self._bot = DeltaChatBot(cfg, on_command, on_voice)
+
+    def get_alerts(self):
+        return super().get_alerts() + self._bot.get_alerts()
+
+    def _chat_id_for(self, reason):
+        """ The chat for this reason, or the broadcast chat """
+        return self._reason_map_chat.get(reason, self._bcast_chat_id)
+
+    def _send_text(self, msg, reason):
+        return self._bot.send(self._chat_id_for(reason), msg)
+
+    def _send_photo(self, path, msg, reason):
+        return self._bot.send(self._chat_id_for(reason), msg, path)
+
+    def register_command(self, cmd, descr):
+        log.info("Registered new user command '%s' for mqtt-relaying: '%s'", cmd, descr)
+        self._bot.register_command(cmd, descr)

@@ -1,6 +1,5 @@
 """Telegram bot: long polls Telegram, downloads and transcodes voice messages, and batches command registrations."""
 import os
-import subprocess
 import time
 import threading
 
@@ -10,17 +9,9 @@ import pytelegrambot
 from pytelegrambot import TelegramLongpollBot, TelegramRateLimitError, TelegramHttpError
 import requests.exceptions
 
-log = build_logger("ZmwSmsTelegram")
+from voice_msgs import MIME_EXT_MAP, MAX_VOICE_DURATION_SECS, transcode_to_wav, cleanup_old_voice_files
 
-_MIME_EXT_MAP = {
-    'audio/ogg': '.ogg',
-    'audio/mpeg': '.mp3',
-    'audio/mp4': '.m4a',
-    'audio/x-wav': '.wav',
-    'audio/wav': '.wav',
-    'audio/flac': '.flac',
-    'audio/aac': '.aac',
-}
+log = build_logger("ZmwSmsTelegram")
 
 
 def _voice_dest_path(download_dir, voice_msg):
@@ -29,7 +20,7 @@ def _voice_dest_path(download_dir, voice_msg):
     if voice_msg['type'] == 'voice':
         ext = '.ogg'
     else:
-        ext = _MIME_EXT_MAP.get(voice_msg['mime_type'], '.bin')
+        ext = MIME_EXT_MAP.get(voice_msg['mime_type'], '.bin')
     ts = int(time.time())
     return os.path.join(download_dir, f'voice_{from_id}_{ts}{ext}')
 
@@ -40,54 +31,6 @@ def _voice_dest_path(download_dir, voice_msg):
 pytelegrambot._MAX_USER_MESSAGE_LEN = 2048  # pylint: disable=protected-access
 pytelegrambot._MAX_USER_CMD_TOKS = 500  # pylint: disable=protected-access
 
-_MAX_VOICE_DURATION_SECS = 60
-_MAX_WAV_SIZE_BYTES = 5 * 1024 * 1024
-_MAX_VOICE_FILES = 30
-
-
-def _transcode_to_wav(src_path):
-    """ Transcode an audio file to WAV (PCM 16-bit, 16kHz mono) for STT compatibility.
-    Returns the wav path on success, or None on failure or if the result is too large. """
-    wav_path = os.path.splitext(src_path)[0] + '.wav'
-    try:
-        subprocess.run(
-            ['ffmpeg', '-i', src_path, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', '-y', wav_path],
-            check=True, capture_output=True, timeout=30)
-    except FileNotFoundError:
-        log.warning("ffmpeg not found, can't transcode to wav")
-        return None
-    except subprocess.TimeoutExpired:
-        log.error("ffmpeg transcode timed out for %s", src_path)
-        return None
-    except subprocess.CalledProcessError as ex:
-        log.error("ffmpeg transcode failed for %s: %s", src_path, ex.stderr, exc_info=True)
-        return None
-
-    wav_size = os.path.getsize(wav_path)
-    if wav_size > _MAX_WAV_SIZE_BYTES:
-        log.warning("Transcoded WAV too large (%d bytes), removing %s", wav_size, wav_path)
-        os.remove(wav_path)
-        return None
-
-    return wav_path
-
-
-def _cleanup_old_voice_files(download_dir):
-    """ Remove oldest files in download_dir, keeping at most _MAX_VOICE_FILES """
-    try:
-        files = [os.path.join(download_dir, f) for f in os.listdir(download_dir)
-                 if os.path.isfile(os.path.join(download_dir, f))]
-    except FileNotFoundError:
-        return
-    if len(files) <= _MAX_VOICE_FILES:
-        return
-    files.sort(key=os.path.getmtime)
-    for f in files[:len(files) - _MAX_VOICE_FILES]:
-        try:
-            os.remove(f)
-            log.debug("Cleaned up old voice file %s", f)
-        except OSError:
-            log.warning("Failed to remove old voice file %s", f, exc_info=True)
 
 class TelBot(TelegramLongpollBot):
     """Telegram bot wrapper that handles messages and commands."""
@@ -223,9 +166,9 @@ class TelBot(TelegramLongpollBot):
                  voice_msg.get('type'), voice_msg.get('file_id'))
 
         duration = voice_msg.get('duration')
-        if duration is not None and duration > _MAX_VOICE_DURATION_SECS:
+        if duration is not None and duration > MAX_VOICE_DURATION_SECS:
             log.warning("Voice message too long (%ds > %ds), skipping",
-                        duration, _MAX_VOICE_DURATION_SECS)
+                        duration, MAX_VOICE_DURATION_SECS)
             return
 
         dest_path = _voice_dest_path(self._voice_download_path, voice_msg)
@@ -236,8 +179,8 @@ class TelBot(TelegramLongpollBot):
             log.error("Failed to download Telegram voice file %s", voice_msg['file_id'], exc_info=True)
             return
 
-        wav_path = _transcode_to_wav(dest_path)
-        _cleanup_old_voice_files(self._voice_download_path)
+        wav_path = transcode_to_wav(dest_path)
+        cleanup_old_voice_files(self._voice_download_path)
 
         from_id = voice_msg['from']['id']
         from_name = voice_msg['from'].get('first_name', str(from_id))

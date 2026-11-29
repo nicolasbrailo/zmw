@@ -1,4 +1,4 @@
-""" Sends SMS for other services, over Telegram and WhatsApp, and relays the SMS commands and voice messages users
+""" Sends SMS for other services, over Telegram, WhatsApp and Delta Chat, and relays the SMS commands and voice messages users
 send back. """
 import json
 import os
@@ -13,7 +13,7 @@ from zzmw_lib.path_allowlist import PathAllowlist
 from zzmw_lib.service_runner import service_runner
 from zzmw_lib.zmw_mqtt_service import ZmwMqttService
 
-from backends import TelegramBackend, WhatsappBackend
+from backends import DeltaChatBackend, TelegramBackend, WhatsappBackend
 from router import MessageRouter
 from seen_senders import SeenSenders
 
@@ -41,6 +41,11 @@ class ZmwSms(ZmwMqttService):
                 on_voice=lambda voice: self._on_received('telegram', "on_voice", voice))
         if cfg['whatsapp'] is not None:
             self._backends['whatsapp'] = WhatsappBackend(cfg['whatsapp'], photos_allowlist)
+        if cfg['deltachat'] is not None:
+            self._backends['deltachat'] = DeltaChatBackend(
+                cfg['deltachat'], photos_allowlist,
+                on_command=lambda cmd, msg: self._on_received('deltachat', f"on_command/{cmd}", msg),
+                on_voice=lambda voice: self._on_received('deltachat', "on_voice", voice))
         disabled = self._router.known_backends() - set(self._backends)
         if disabled:
             raise ValueError(f"default_service or service_filter route SMS to {sorted(disabled)}, but their config "
@@ -65,11 +70,11 @@ class ZmwSms(ZmwMqttService):
 
     def get_mqtt_description(self):
         return {
-            "description": "Sends SMS for other services, over Telegram and WhatsApp, picking the backend from each "
+            "description": "Sends SMS for other services, over Telegram, WhatsApp and Delta Chat, picking the backend from each "
                            "SMS's source and reason. Relays SMS commands and voice messages users send.",
             "meta": self.get_service_meta(),
             # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Empty: bridges its own topic to the Telegram and WhatsApp APIs; other services push to it.
+            # Empty: bridges its own topic to the Telegram, WhatsApp and Delta Chat APIs; other services push to it.
             "reads_mqtt_topic": [],
             "writes_mqtt_topic": [],
             "commands": {

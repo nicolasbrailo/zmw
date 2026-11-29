@@ -1,5 +1,5 @@
 {
-  "COMMENT": "Backend an SMS without a service_filter entry goes to. Known backends: telegram, whatsapp",
+  "COMMENT": "Backend an SMS without a service_filter entry goes to. Known backends: telegram, whatsapp, deltachat",
   "default_service": "telegram",
 
   "COMMENT": "List of {msg_reason or msg_source: backend}; the first entry matching an SMS's reason or source wins",
@@ -38,6 +38,27 @@
     "tok": "THIS_IS_A_PASSWORD_BE_CAREFUL",
     "notify_targets": ["TARGET_PHONE_NUMBER", "ANOTHER_TARGET_PHONE_NUMBER"],
     "from_number": "A_TEST_NUMBER_GO_READ_DOCS"
+  },
+
+  "COMMENT_deltachat": "Delta Chat backend, null to disable",
+  "deltachat": {
+    "comment": "The bot's account, made in the Delta Chat app: make print_dchat_creds prints these three from its backup",
+    "addr": "abc123@nine.testrun.org",
+    "password": "THIS_IS_A_PASSWORD_BE_CAREFUL",
+    "private_key_b64": "THIS_IS_A_PASSWORD_BE_CAREFUL",
+    "bot_name": "BotName",
+
+    "comment": "Chat id SMS go to (eg a family group); the service logs the chat id of messages it ignores",
+    "bcast_chat_id": 12,
+
+    "comment": "Addresses the bot takes commands and voice messages from; everyone else is ignored",
+    "accepted_addrs": ["abc123@nine.testrun.org"],
+
+    "comment": "msg_reason => chat id, for SMS that go to a chat other than bcast_chat_id",
+    "reason_map_chat": {},
+
+    "comment": "Where voice messages are copied to. Consumers (eg speech_to_text) read them by path, so keep it in the scratch dir all services share",
+    "voice_download_path": "/home/batman/run/baticasa/tmp/zmw_sms_voice"
   },
 
   "JSON": "IS SILLY"
