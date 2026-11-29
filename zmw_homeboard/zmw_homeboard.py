@@ -59,8 +59,11 @@ def can_play_audio(host_info):
 _WAKEWORD_KEEP = 50
 
 
-# What a recording's file is called: mkstemp's names, which is all the download route serves
+# What a recording's file is called: mkstemp's names
 _WAKEWORD_FILE_RE = re.compile(r'^[A-Za-z0-9_-]+\.wav$')
+# A recording's trigger audio (see _wakeword_trigger_path). It doesn't match _WAKEWORD_FILE_RE, so it's not listed
+# nor transcribed as a recording. These two are all the download route serves.
+_WAKEWORD_TRIGGER_FILE_RE = re.compile(r'^[A-Za-z0-9_-]+\.trigger\.wav$')
 
 
 def _wakeword_recordings(wakeword_dir):
@@ -72,6 +75,12 @@ def _wakeword_recordings(wakeword_dir):
 def _wakeword_meta_path(wav_path):
     """Where what we know about a recording is kept: next to it, same name, .json."""
     return wav_path[:-len('.wav')] + '.json'
+
+
+def _wakeword_trigger_path(wav_path):
+    """Where a recording's trigger audio is kept, if the device sent it: the 2 s that set the wake word off, just
+    before the recording. Next to it, same name, .trigger.wav."""
+    return wav_path[:-len('.wav')] + '.trigger.wav'
 
 
 def _wakeword_req_id(wav_path):
@@ -91,11 +100,11 @@ def _prune_wakeword_dir(wakeword_dir):
         log.warning("Can't list %s", wakeword_dir, exc_info=True)
         return
     for old in files[_WAKEWORD_KEEP:]:
-        for path in (old.path, _wakeword_meta_path(old.path)):
+        for path in (old.path, _wakeword_meta_path(old.path), _wakeword_trigger_path(old.path)):
             try:
                 os.remove(path)
             except FileNotFoundError:
-                # Recordings saved before their metadata was, have none
+                # Older recordings have no metadata, and many have no trigger audio
                 pass
             except OSError:
                 log.warning("Can't remove old wake word recording %s", path, exc_info=True)
@@ -434,15 +443,22 @@ class ZmwHomeboard(ZmwMqttService):
             fd, path = tempfile.mkstemp(suffix='.wav', dir=self._wakeword_dir)
             with os.fdopen(fd, 'wb') as fp:
                 fp.write(req['audio'])
+            # What set the wake word off, to debug misfires with
+            trigger_file = None
+            if req['ww_trigger_audio'] is not None:
+                with open(_wakeword_trigger_path(path), 'wb') as fp:
+                    fp.write(req['ww_trigger_audio'])
+                trigger_file = os.path.basename(_wakeword_trigger_path(path))
             # The file name says nothing, so who said it and when goes next to it (for the wake word page)
-            meta = {k: v for k, v in req.items() if k != 'audio'}
-            meta.update({'hb_id': hb_id, 'received': time.time()})
+            meta = {k: v for k, v in req.items() if k not in ('audio', 'ww_trigger_audio')}
+            meta.update({'hb_id': hb_id, 'received': time.time(), 'ww_trigger_file': trigger_file})
             with open(_wakeword_meta_path(path), 'w', encoding='utf-8') as fp:
                 json.dump(meta, fp)
         except OSError:
             log.error("Can't save wake word recording %s from '%s'", req['id'], hb_id, exc_info=True)
             return
-        log.info("Saved wake word recording %s from '%s' to %s", req['id'], hb_id, path)
+        log.info("Saved wake word recording %s from '%s' (wake word score %s) to %s%s", req['id'], hb_id,
+                 req['ww_score'], path, f", trigger audio to {trigger_file}" if trigger_file else "")
         _prune_wakeword_dir(self._wakeword_dir)
         # The result comes back as ZmwSpeechToText's transcription (or transcription_failed) announcement, which
         # echoes all three
@@ -692,9 +708,10 @@ class ZmwHomeboard(ZmwMqttService):
         """The wake word recordings kept, newest first.
 
         Each has `file` (for /wakeword/file/<file>), `received` (unix time we got it) and, from the metadata saved
-        next to it, `hb_id`, `id`, `ts`, `duration_ms`, `sample_rate`, `end` and `transcription` (`text`,
-        `confidence` and `ts` once ZmwSpeechToText answered, or `error` and `ts` if it couldn't); those are null for a recording saved without
-        metadata, whose `received` is the file's mtime.
+        next to it, `hb_id`, `id`, `ts`, `duration_ms`, `sample_rate`, `end`, `ww_score` (the wake word score
+        that set it off), `ww_trigger_file` (the audio that did, also for /wakeword/file/) and `transcription`
+        (`text`, `confidence` and `ts` once ZmwSpeechToText answered, or `error` and `ts` if it couldn't). Those
+        are null when unknown: for a recording saved without metadata, `received` is the file's mtime.
         """
         try:
             files = _wakeword_recordings(self._wakeword_dir)
@@ -718,12 +735,12 @@ class ZmwHomeboard(ZmwMqttService):
                 "received": meta.get('received') or e.stat().st_mtime,
                 "size": e.stat().st_size,
                 **{k: meta.get(k) for k in ('hb_id', 'id', 'ts', 'duration_ms', 'sample_rate', 'end',
-                                            'transcription')},
+                                            'ww_score', 'ww_trigger_file', 'transcription')},
             })
         return {"recordings": out}
 
     def _www_wakeword_file(self, name):
-        if not _WAKEWORD_FILE_RE.match(name):
+        if not (_WAKEWORD_FILE_RE.match(name) or _WAKEWORD_TRIGGER_FILE_RE.match(name)):
             return abort(404)
         # send_from_directory also refuses anything outside the dir
         return send_from_directory(self._wakeword_dir, name, mimetype='audio/wav', as_attachment=True)

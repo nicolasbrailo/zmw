@@ -5,6 +5,7 @@ import base64
 import binascii
 import json
 import logging
+import math
 import os
 import threading
 
@@ -80,10 +81,13 @@ def parse_wakeword_id(prefix, what, data):
 def parse_wakeword_recording(prefix, data):
     """The checked fields of a `<prefix>/on_wakeword/recording`, or None (logged) when it can't be used.
 
-    The device sends {"id", "ts", "format": "wav", "sample_rate", "duration_ms", "end", "audio_b64"}:
-    what was said after its wake word, base64 since the bus only carries JSON. The id is the one its
-    `on_wakeword/triggered` had, and what the replies to it must carry. The returned dict has the same
-    fields, with `audio` (bytes) in place of `audio_b64`.
+    The device sends {"id", "ts", "format": "wav", "sample_rate", "duration_ms", "end", "audio_b64",
+    "ww_trigger_audio_b64", "ww_score"}: what was said after its wake word, base64 since the bus only
+    carries JSON. The id is the one its `on_wakeword/triggered` had, and what the replies to it must
+    carry. For debugging misfires, `ww_trigger_audio_b64` is the 2 s just before the recording (same
+    format; played one after the other they're continuous) and `ww_score` the wake word score that set
+    it off; either is null if the device couldn't read it. The returned dict has the same fields, with
+    `audio` and `ww_trigger_audio` (bytes, or None) in place of the base64 ones.
     """
     req_id = parse_wakeword_id(prefix, 'recording', data)
     if req_id is None:
@@ -100,6 +104,22 @@ def parse_wakeword_recording(prefix, data):
     except (binascii.Error, ValueError):
         log.warning("Wake word recording %s from '%s' has audio that isn't base64", req_id, prefix)
         return None
+    # Both only for debugging: the recording is still used without them
+    trigger_audio = None
+    trigger_b64 = data.get('ww_trigger_audio_b64')
+    if trigger_b64 is not None:
+        try:
+            if not isinstance(trigger_b64, str) or not trigger_b64:
+                raise ValueError("not a non-empty string")
+            trigger_audio = base64.b64decode(trigger_b64, validate=True)
+        except (binascii.Error, ValueError):
+            log.warning("Wake word recording %s from '%s' has trigger audio that isn't base64, ignoring it",
+                        req_id, prefix)
+    ww_score = data.get('ww_score')
+    if ww_score is not None and (isinstance(ww_score, bool) or not isinstance(ww_score, (int, float))
+                                 or not math.isfinite(ww_score)):
+        log.warning("Wake word recording %s from '%s' has a bad ww_score %r, ignoring it", req_id, prefix, ww_score)
+        ww_score = None
     return {
         'id': req_id,
         'ts': as_positive_int(data.get('ts')),
@@ -108,6 +128,8 @@ def parse_wakeword_recording(prefix, data):
         'duration_ms': as_positive_int(data.get('duration_ms')),
         'end': data.get('end') if isinstance(data.get('end'), str) else None,
         'audio': audio,
+        'ww_trigger_audio': trigger_audio,
+        'ww_score': ww_score,
     }
 
 
@@ -366,8 +388,10 @@ class HomeboardMqtt:
         req = parse_wakeword_recording(prefix, data)
         if req is None:
             return
-        log.info("Wake word recording %s from '%s': %s ms, %d bytes of audio, ended by %s",
-                 req['id'], prefix, req['duration_ms'], len(req['audio']), req['end'])
+        trigger = req['ww_trigger_audio']
+        log.info("Wake word recording %s from '%s': %s ms, %d bytes of audio, ended by %s; wake word score %s, "
+                 "%s of trigger audio", req['id'], prefix, req['duration_ms'], len(req['audio']), req['end'],
+                 req['ww_score'], f"{len(trigger)} bytes" if trigger is not None else "no bytes")
         if self._on_wakeword_recording is not None:
             self._on_wakeword_recording(prefix, req)
 

@@ -99,11 +99,16 @@ Then, once it has recorded what was said after it (unless nothing was), on
 
 ```json
 {"id": 12, "ts": 1764150003, "format": "wav", "sample_rate": 16000,
- "duration_ms": 2480, "end": "silence", "audio_b64": "..."}
+ "duration_ms": 2480, "end": "silence", "audio_b64": "...",
+ "ww_trigger_audio_b64": "...", "ww_score": 0.83}
 ```
 
 The audio is 16 bit mono WAV, base64 since the bus only carries JSON, at most 8 seconds (about 350 KB
-encoded). `end` is why the recording stopped: `silence` or `too_long`. The prefix in the topic is who
+encoded). `end` is why the recording stopped: `silence` or `too_long`. For debugging misfires, the device also
+sends what set the wake word off: `ww_trigger_audio_b64`, the 2 s just before the recording, in the same format
+(played one after the other they're continuous; about 85 KB more, so a message is at most about 430 KB), and
+`ww_score`, the score that triggered it. Either is null if the device couldn't read it; the recording is used
+without them. The prefix in the topic is who
 asked, and where replies go; the `id` is what they must carry, since the device drops replies to any
 request but the one on its screen:
 
@@ -118,8 +123,10 @@ The device says "No answer" if neither arrives within 15 seconds of sending.
 For now this service only logs `triggered`, and saves each recording to a file with a random name in the config's
 `wakeword_dir` (the newest 50 are kept; `null` to not save them), logging its path. It's in the services' shared
 scratch dir (`~/run/baticasa/tmp`), so ZmwSpeechToText can read it by path. Next to each `<name>.wav` goes a
-`<name>.json` with the recording's fields (all but the audio), the homeboard it came from (`hb_id`) and when we got
-it (`received`, unix time). `wakeword.html` lists them, for debugging.
+`<name>.json` with the recording's fields (all but the audio; `ww_score` included), the homeboard it came from
+(`hb_id`) and when we got it (`received`, unix time), and the trigger audio goes to `<name>.trigger.wav`
+(`ww_trigger_file` in the `.json`; null when the device didn't send it). Both are logged too. `wakeword.html`
+lists them, with the score and a link to the trigger audio, for debugging.
 Retained events, events from prefixes without an `availability` record, and ones without a numeric id
 are dropped. Each saved recording is sent to ZmwSpeechToText: `transcribe` with its `wav_path`, `source`
 `homeboard/<prefix>` (who asked, as ZmwSpeechToText's history and UI show it) and `req_id` the file's name without
@@ -142,7 +149,7 @@ which forward to the same commands as the MQTT interface:
 | `/get_homeboards_state` | GET | everything the UI renders (below) |
 | `/thumbnail_immich/<asset id>` | GET | thumbnail of an Immich picture on screen (below) |
 | `/wakeword/ls` | GET | the wake word recordings kept, newest first, with their metadata |
-| `/wakeword/file/<name>` | GET | download one of them |
+| `/wakeword/file/<name>` | GET | download one of them, or its trigger audio (`<name>.trigger.wav`) |
 | `/cmd/<hb_id>/next`, `/cmd/<hb_id>/prev` | GET | move the slideshow |
 | `/cmd/<hb_id>/force_on`, `/cmd/<hb_id>/force_off` | GET | screen on/off |
 | `/cmd/<hb_id>/set_transition_time_secs/<secs>` | GET | seconds per picture, at least 1 |

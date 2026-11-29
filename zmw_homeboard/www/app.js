@@ -977,6 +977,25 @@ class HomeboardWakewords extends React.Component {
     return parts.join(', ');
   }
 
+  // What set the wake word off: its score, and the 2 s of audio just before
+  // the recording. Either is null if the device couldn't read it (or is too
+  // old to send it), for debugging misfires.
+  static renderTrigger(r) {
+    const score = (typeof r.ww_score === 'number') ? r.ww_score.toFixed(2) : null;
+    return (
+      <>
+        {score !== null ? `score ${score}` : (<em>no score</em>)}
+        {r.ww_trigger_file && (
+          <div className="hb-sub">
+            <a href={`/wakeword/file/${encodeURIComponent(r.ww_trigger_file)}`} download={r.ww_trigger_file}>
+              trigger audio
+            </a>
+          </div>
+        )}
+      </>
+    );
+  }
+
   // Null until ZmwSpeechToText answers (or if it isn't running): it answers
   // every request, with an error when it couldn't transcribe it (eg the file
   // can't be decoded), or a text that's empty when nothing was understood
@@ -1014,13 +1033,14 @@ class HomeboardWakewords extends React.Component {
         {recordings.length > 0 && (
           <table className="plain-table">
             <thead>
-              <tr><th>When</th><th>Homeboard</th><th>Recording</th><th>Transcription</th></tr>
+              <tr><th>When</th><th>Homeboard</th><th>Wake word</th><th>Recording</th><th>Transcription</th></tr>
             </thead>
             <tbody>
               {recordings.map((r) => (
                 <tr key={r.file}>
                   <td>{new Date(r.received * 1000).toLocaleString()}</td>
                   <td>{r.hb_id || (<em>unknown</em>)}</td>
+                  <td>{HomeboardWakewords.renderTrigger(r)}</td>
                   <td>
                     <a href={`/wakeword/file/${encodeURIComponent(r.file)}`} download={r.file}>{r.file}</a>
                     <div className="hb-sub">{HomeboardWakewords.describeDuration(r)}</div>
