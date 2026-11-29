@@ -1,7 +1,10 @@
 include ../common.mk
 
-listen:
-	mosquitto_sub -v -t 'zmw_speech_to_text/transcription'
+test_listen:
+	mosquitto_sub -h localhost -p 1883 -v -t 'zmw_speech_to_text/transcription' -t 'zmw_speech_to_text/transcription_failed'
+
+test_transcribe:
+	mosquitto_pub -h localhost -p 1883 -t 'zmw_speech_to_text/transcribe' -m "{\"wav_path\": \"/home/batman/run/baticasa/tmp/zmw_homeboard_wakeword/tmpkkdi2c99.trigger.wav\", \"source\": \"debug/$USER\", \"req_id\": \"test-1\"}"
 
 rebuild_deps: pipenv_rebuild_deps_base
 	pipenv install sherpa-onnx av numpy
