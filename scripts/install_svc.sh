@@ -55,6 +55,10 @@ function gen_unit() {
 # install takes its config from the source dir
 CHECK_CFG="$TGT_SVC_RUN/config.json"
 [ -f "$CHECK_CFG" ] || CHECK_CFG="$TGT_SVC_SRC/config.json"
+if [ ! -f "$CHECK_CFG" ] && [ -f "$TGT_SVC_SRC/config.template.json" ]; then
+  echo "$TGT_SVC_SRC doesn't have a config.json file, create one from the template before installing the service"
+  exit 1
+fi
 gen_unit --config "$CHECK_CFG"
 
 if [ "$UNIT_ONLY" = 1 ]; then
@@ -78,10 +82,7 @@ else
 
   if [ -f "$TGT_SVC_RUN/config.json" ]; then
     echo "$TGT_SVC_SRC already has a config.json file, will not create new one"
-  elif [ ! -f "$TGT_SVC_SRC/config.json" ] && [ -f "$TGT_SVC_SRC/config.template.json" ]; then
-    echo "$TGT_SVC_SRC doesn't have a config.json file, create one from the template before installing the service"
-    exit 1
-  elif [ ! -f "$TGT_SVC_SRC/config.json" ] && [ ! -f "$TGT_SVC_SRC/config.template.json" ]; then
+  elif [ ! -f "$TGT_SVC_SRC/config.json" ]; then
     echo "$TGT_SVC_SRC doesn't have configs, assuming it doesn't need one"
   else
     mv "$TGT_SVC_SRC/config.json" "$TGT_SVC_RUN/config.json"
