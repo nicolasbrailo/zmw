@@ -1,3 +1,23 @@
+// Short timestamp ("09:13" today, "Nov 28 09:13" otherwise); the full one goes in the tooltip
+function fmtTime(iso) {
+  const d = new Date(iso);
+  const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const short = (d.toDateString() === new Date().toDateString())
+    ? hm : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${hm}`;
+  return <span title={d.toLocaleString()}>{short}</span>;
+}
+
+// Multi-line messages (eg tracebacks) collapse to their first line
+function fmtMsg(text) {
+  if (!text) return null;
+  const nl = text.indexOf('\n');
+  if (nl < 0) return text;
+  return <details><summary>{text.slice(0, nl)}</summary><pre>{text.slice(nl + 1)}</pre></details>;
+}
+
+// Let long messages and paths wrap anywhere, so they don't squeeze the other columns
+const kMsgCellStyle = { overflowWrap: 'anywhere' };
+
 class SmsMonitor extends React.Component {
   static buildProps() {
     return {
@@ -73,7 +93,7 @@ class SmsMonitor extends React.Component {
                   <td>{source}</td>
                   <td>{reason}</td>
                   <td>{r.count}</td>
-                  <td>{new Date(r.last_seen).toLocaleString()}</td>
+                  <td>{fmtTime(r.last_seen)}</td>
                   <td>
                     {r.routed_to}
                     {r.has_filter ? '' : <span className="text-small"> (default, no filter)</span>}
@@ -111,19 +131,22 @@ class SmsMonitor extends React.Component {
     return (
       <table className="plain-table">
         <thead>
-          <tr><th>Time</th><th>Source</th><th>Reason</th><th>Sent over</th><th>SMS</th></tr>
+          <tr><th>Time</th><th>From</th><th>Via</th><th>SMS</th></tr>
         </thead>
         <tbody>
           {this.state.sent.slice().reverse().map((sms, idx) => (
             <tr key={idx}>
-              <td>{new Date(sms.time).toLocaleString()}</td>
-              <td>{sms.msg_source}</td>
-              <td>{sms.msg_reason}</td>
+              <td>{fmtTime(sms.time)}</td>
+              <td style={{ whiteSpace: 'nowrap' }}>
+                {sms.msg_source}<br/><span className="text-small text-secondary">{sms.msg_reason}</span>
+              </td>
               <td>
                 {sms.backend}
                 {!sms.sent && <span className="text-error"> (not sent)</span>}
               </td>
-              <td>{sms.type === 'photo' ? `📷 ${sms.path}${sms.msg ? ` (${sms.msg})` : ''}` : sms.msg}</td>
+              <td style={kMsgCellStyle}>
+                {sms.type === 'photo' ? <>📷 {sms.path}{fmtMsg(sms.msg)}</> : fmtMsg(sms.msg)}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -143,9 +166,9 @@ class SmsMonitor extends React.Component {
         <tbody>
           {this.state.received.slice().reverse().map((sms, idx) => (
             <tr key={idx}>
-              <td>{new Date(sms.time).toLocaleString()}</td>
+              <td>{fmtTime(sms.time)}</td>
               <td>{sms.via}</td>
-              <td>{sms.type === 'voice' ? `🎤 ${sms.path}` : `/${sms.cmd} ${(sms.cmd_args || []).join(' ')}`}</td>
+              <td style={kMsgCellStyle}>{sms.type === 'voice' ? `🎤 ${sms.path}` : `/${sms.cmd} ${(sms.cmd_args || []).join(' ')}`}</td>
             </tr>
           ))}
         </tbody>
