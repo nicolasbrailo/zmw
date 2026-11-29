@@ -29,6 +29,10 @@ def _delete_old_files(directory, days_threshold):
     except (OSError, ValueError, OverflowError):
         log.error('Failed to cleanup old TTS assets', exc_info=True)
 
+# Google is normally unreachable (the sandbox only allows the LAN), so fail fast instead of the ~2 min TCP timeout
+_GOOGLE_TTS_TIMEOUT_SECS = 5
+
+
 def get_local_path_tts(cache_path, phrase, lang):
     """ Try to get a TTS from Google translate """
     # Try to create cache path, throw on fail
@@ -47,12 +51,18 @@ def get_local_path_tts(cache_path, phrase, lang):
         log.info('TTS requested lang "%s" phrase "%s"', lang, phrase)
         log.info('Phrase not cached, need to download...')
         try:
-            with urllib.request.urlopen(url) as req:
-                with open(cached, 'wb') as cache_f:
-                    cache_f.write(req.read())
+            with urllib.request.urlopen(url, timeout=_GOOGLE_TTS_TIMEOUT_SECS) as req:
+                # Read it all before creating the file: a failed download must not leave a cached partial mp3
+                audio = req.read()
         except urllib.error.HTTPError as ex:
             raise RuntimeError(
                 f'Failed to retrieve TTS from {url}: {str(ex)}') from ex
+        except (urllib.error.URLError, OSError) as ex:
+            # The sandbox only lets this service reach the LAN: Google is unreachable, the connection times out
+            log.error("Fallback to google translate disabled, can't connect to service: %s", ex)
+            raise RuntimeError(f"Google TTS unreachable: {ex}") from ex
+        with open(cached, 'wb') as cache_f:
+            cache_f.write(audio)
 
         if not cached.is_file():
             raise RuntimeError(f"TTS failed: can't download {url}")
