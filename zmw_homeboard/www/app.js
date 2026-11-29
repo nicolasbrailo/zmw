@@ -977,6 +977,16 @@ class HomeboardWakewords extends React.Component {
     return parts.join(', ');
   }
 
+  // Plays a recording in place. preload="none" so the list doesn't fetch
+  // every file up front: only the ones played get downloaded
+  static renderPlayer(file) {
+    return (
+      <div>
+        <audio controls preload="none" src={`/wakeword/file/${encodeURIComponent(file)}`} />
+      </div>
+    );
+  }
+
   // What set the wake word off: its score, and the 2 s of audio just before
   // the recording. Either is null if the device couldn't read it (or is too
   // old to send it), for debugging misfires.
@@ -990,6 +1000,7 @@ class HomeboardWakewords extends React.Component {
             <a href={`/wakeword/file/${encodeURIComponent(r.ww_trigger_file)}`} download={r.ww_trigger_file}>
               trigger audio
             </a>
+            {HomeboardWakewords.renderPlayer(r.ww_trigger_file)}
           </div>
         )}
       </>
@@ -1043,6 +1054,7 @@ class HomeboardWakewords extends React.Component {
                   <td>{HomeboardWakewords.renderTrigger(r)}</td>
                   <td>
                     <a href={`/wakeword/file/${encodeURIComponent(r.file)}`} download={r.file}>{r.file}</a>
+                    {HomeboardWakewords.renderPlayer(r.file)}
                     <div className="hb-sub">{HomeboardWakewords.describeDuration(r)}</div>
                   </td>
                   <td>{HomeboardWakewords.renderTranscription(r.transcription)}</td>
