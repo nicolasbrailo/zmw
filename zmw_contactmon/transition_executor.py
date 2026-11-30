@@ -72,10 +72,12 @@ class TransitionExecutor:
         except ValueError:
             log.warning("User requested to skip chimes for invalid '%s' seconds", duration_secs)
             return abort(400, "Invalid timeout: not a number")
-        if not(self._chime_skip_min_secs < duration_secs < self._chime_skip_max_secs):
-            log.error("Request to skip chimes for %d is not valid, should be [%d, %d]",
-                      duration_secs, self._chime_skip_min_secs, self._chime_skip_max_secs)
-            return abort(400, "Invalid timeout: not in range")
+        clamped = min(max(duration_secs, self._chime_skip_min_secs), self._chime_skip_max_secs)
+        if clamped != duration_secs:
+            # Still skip: the requester wanted silence, ignoring the request would chime anyway
+            log.error("Request to skip chimes for %d seconds is out of range [%d, %d], skipping for %d seconds",
+                      duration_secs, self._chime_skip_min_secs, self._chime_skip_max_secs, clamped)
+            duration_secs = clamped
 
         timeout_existed = self._skip_chime_job_cancel()
         log.info("Request to skip chimes for %s seconds%s", duration_secs,

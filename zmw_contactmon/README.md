@@ -9,7 +9,7 @@ Contact sensor monitoring with timeout and curfew alerts. Monitors Zigbee contac
 | `actions` | Dict of sensor_name -> event -> action mappings (see Actions below) |
 | `curfew_hour` | (optional) Time in `HH:MM` format for daily curfew check |
 | `chime_skip_default_secs` | Default duration (seconds) for skip-chimes requests |
-| `chime_skip_max_secs` | Maximum allowed skip-chimes duration (seconds) |
+| `chime_skip_max_secs` | Maximum skip-chimes duration (seconds). Longer requests (and ones under 5s) are clamped into range, logging an error |
 
 ### Actions
 

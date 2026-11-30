@@ -2,7 +2,6 @@
 import time
 import os
 import pathlib
-import threading
 from datetime import datetime, timedelta
 
 from apscheduler.jobstores.base import JobLookupError
@@ -51,8 +50,12 @@ class ZmwDoorman(ZmwMqttService):
         # Set if ZmwReolinkCams doesn't know about our doorbell_cam_alias
         self._doorbell_cam_error = None
 
-        self._contactmon_state_baton = threading.Event()
-        self._contactmon_state = None
+        # Chimes are skipped until this time (epoch). We own the door's chimes; skips are relayed to ZmwContactmon, for
+        # its other sensors. Doorbell rings are never skipped.
+        self._chime_skip_secs = int(cfg['chime_skip_secs'])
+        if not 5 <= self._chime_skip_secs <= 600:
+            raise ValueError(f"chime_skip_secs must be between 5 seconds and 10 minutes, not {self._chime_skip_secs}")
+        self._skip_chimes_until = 0
         self._last_motion_detected_time = 0
 
         # Forward ZmwVisitorDetect's events over SMS, instead of the raw camera events. They should be less noisy and
@@ -77,11 +80,12 @@ class ZmwDoorman(ZmwMqttService):
         www.serve_url('/get_cams_svc_url', self._get_cams_svc_url)
         www.serve_url('/get_contactmon_svc_url', self._get_contactmon_svc_url)
         www.serve_url('/get_visitor_detect_svc_url', self._get_visitor_detect_svc_url)
-        www.serve_url('/contactmon_state', self._get_contactmon_state)
+        www.serve_url('/chimes_state', self._get_chimes_state)
         www.serve_url('/stats', self._door_stats.get_stats)
         www.serve_url('/get_snap/<filename>', self._get_snap)
         www.serve_url('/request_snap', self._request_snap, methods=['PUT'])
         www.serve_url('/skip_chimes', self._skip_chimes, methods=['PUT'])
+        www.serve_url('/enable_chimes', self._enable_chimes, methods=['PUT'])
         self._public_url_base = www.register_www_dir(www_path)
 
     def get_mqtt_description(self):
@@ -176,23 +180,33 @@ class ZmwDoorman(ZmwMqttService):
         url = self.get_known_services().get("ZmwVisitorDetect", {}).get("www")
         return jsonify({"url": url})
 
-    def _get_contactmon_state(self):
-        self._contactmon_state_baton.clear()
-        self.message_svc("ZmwContactmon", "publish_state", {})
-        if not self._contactmon_state_baton.wait(timeout=3):
-            return jsonify({'error': 'Timeout waiting for contactmon state'}), 504
-        return jsonify(self._contactmon_state)
+    def _skip_chimes_remaining_secs(self):
+        return max(self._skip_chimes_until - time.time(), 0)
+
+    def _get_chimes_state(self):
+        remaining = self._skip_chimes_remaining_secs()
+        return jsonify({'skipping_chimes': remaining > 0,
+                        'skipping_chimes_timeout_secs': remaining or None})
 
     def _skip_chimes(self):
-        log.info("User requested to skip chimes via web UI")
-        self._contactmon_state_baton.clear()
-        self.message_svc("ZmwContactmon", "skip_chimes", {})
-        if not self._contactmon_state_baton.wait(timeout=3):
-            return jsonify({'error': 'Timeout waiting for contactmon state'}), 504
-        return jsonify(self._contactmon_state)
+        log.info("User requested to skip chimes for %ds via web UI", self._chime_skip_secs)
+        self._skip_chimes_until = time.time() + self._chime_skip_secs
+        self.message_svc("ZmwContactmon", "skip_chimes", {'timeout': self._chime_skip_secs})
+        return self._get_chimes_state()
+
+    def _enable_chimes(self):
+        log.info("User requested to re-enable chimes via web UI")
+        self._skip_chimes_until = 0
+        self.message_svc("ZmwContactmon", "enable_chimes", {})
+        return self._get_chimes_state()
 
     def get_service_alerts(self):
-        return [self._doorbell_cam_error] if self._doorbell_cam_error else []
+        alerts = [self._doorbell_cam_error] if self._doorbell_cam_error else []
+        if self._skip_chimes_remaining_secs() > 0:
+            # The dashboard polls alerts every 30s: a countdown would be stale, the end time isn't
+            until = datetime.fromtimestamp(self._skip_chimes_until).strftime('%H:%M:%S')
+            alerts.append(f"Skipping door chimes until {until}")
+        return alerts
 
     def on_service_came_up(self, service_name):
         if service_name == "ZmwSms":
@@ -204,6 +218,12 @@ class ZmwDoorman(ZmwMqttService):
             # so asking right away could lose the reply.
             self._sched.add_job(lambda: self.message_svc("ZmwReolinkCams", "ls_cams", {}),
                                 trigger='date', run_date=datetime.now() + timedelta(seconds=3))
+        if service_name == "ZmwContactmon":
+            # Contactmon restarted while we were skipping chimes: it lost the skip. Its shortest skip is 5s, so the
+            # last few seconds aren't worth relaying.
+            remaining = int(self._skip_chimes_remaining_secs())
+            if remaining >= 5:
+                self.message_svc("ZmwContactmon", "skip_chimes", {'timeout': remaining})
 
     def _check_doorbell_cam_exists(self, cams):
         alias = self._cfg["doorbell_cam_alias"]
@@ -223,10 +243,7 @@ class ZmwDoorman(ZmwMqttService):
     def on_dep_published_message(self, svc_name, subtopic, msg):
         match svc_name:
             case 'ZmwContactmon':
-                if subtopic.startswith("publish_state_reply"):
-                    self._contactmon_state = msg
-                    self._contactmon_state_baton.set()
-                else:
+                if not subtopic.startswith("publish_state_reply"):
                     self.on_contact_report(subtopic, msg)
             case 'ZmwSpeakerAnnounce':
                 pass

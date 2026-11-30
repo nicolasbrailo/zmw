@@ -178,14 +178,24 @@ class TestTransitionExecutor:
             self.executor.skip_chimes_with_timeout('invalid')
 
     def test_skip_chimes_with_timeout_too_small(self):
-        """Test skip_chimes_with_timeout with value too small aborts"""
-        with pytest.raises(Exception):  # abort() raises exception
-            self.executor.skip_chimes_with_timeout(3)
+        """Test skip_chimes_with_timeout with value too small skips for the minimum"""
+        result = self.executor.skip_chimes_with_timeout(3)
+
+        assert self.executor._skipping_chime is True
+        assert result == {'timeout': 5}
 
     def test_skip_chimes_with_timeout_too_large(self):
-        """Test skip_chimes_with_timeout with value too large aborts"""
-        with pytest.raises(Exception):  # abort() raises exception
-            self.executor.skip_chimes_with_timeout(500)
+        """Test skip_chimes_with_timeout with value too large skips for the maximum"""
+        result = self.executor.skip_chimes_with_timeout(500)
+
+        assert self.executor._skipping_chime is True
+        assert result == {'timeout': 300}
+
+    def test_skip_chimes_with_timeout_at_max(self):
+        """Test skip_chimes_with_timeout accepts exactly the maximum"""
+        result = self.executor.skip_chimes_with_timeout(300)
+
+        assert result == {'timeout': 300}
 
     def test_skip_chimes_with_timeout_resets_existing(self):
         """Test skip_chimes_with_timeout resets existing timeout"""

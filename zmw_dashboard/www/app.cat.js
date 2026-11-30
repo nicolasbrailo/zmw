@@ -20,13 +20,14 @@ class DoorMan extends React.Component {
     this.openCamsService = this.openCamsService.bind(this);
     this.openContactmonService = this.openContactmonService.bind(this);
     this.skipChimes = this.skipChimes.bind(this);
-    this.fetchContactmonState = this.fetchContactmonState.bind(this);
-    this.handleContactmonState = this.handleContactmonState.bind(this);
+    this.enableChimes = this.enableChimes.bind(this);
+    this.fetchChimesState = this.fetchChimesState.bind(this);
+    this.handleChimesState = this.handleChimesState.bind(this);
   }
 
   async componentDidMount() {
     this.fetchStats();
-    this.fetchContactmonState();
+    this.fetchChimesState();
   }
 
   componentWillUnmount() {
@@ -37,7 +38,7 @@ class DoorMan extends React.Component {
 
   on_app_became_visible() {
     this.fetchStats();
-    this.fetchContactmonState();
+    this.fetchChimesState();
   }
 
   fetchStats() {
@@ -87,13 +88,13 @@ class DoorMan extends React.Component {
     return e.snap ? <a href={`${this.props.api_base_path}/get_snap/${e.snap}`} target="_blank">{e.snap}</a> : '-';
   }
 
-  fetchContactmonState() {
-    mJsonGet(`${this.props.api_base_path}/contactmon_state`, (res) => {
-      this.handleContactmonState(res);
+  fetchChimesState() {
+    mJsonGet(`${this.props.api_base_path}/chimes_state`, (res) => {
+      this.handleChimesState(res);
     });
   }
 
-  handleContactmonState(res) {
+  handleChimesState(res) {
     if (this.skipChimesInterval) {
       clearInterval(this.skipChimesInterval);
       this.skipChimesInterval = null;
@@ -107,7 +108,7 @@ class DoorMan extends React.Component {
           if (remaining <= 0) {
             clearInterval(this.skipChimesInterval);
             this.skipChimesInterval = null;
-            this.fetchContactmonState();
+            this.fetchChimesState();
             return { skipChimesRemaining: null };
           }
           return { skipChimesRemaining: remaining };
@@ -126,8 +127,14 @@ class DoorMan extends React.Component {
           showGlobalError("Can't skip chimes");
           return;
         }
-        this.handleContactmonState(res);
+        this.handleChimesState(res);
       });
+  }
+
+  enableChimes() {
+    mFetch(`${this.props.api_base_path}/enable_chimes`, { method: 'PUT' })
+      .then(res => res.json())
+      .then(this.handleChimesState);
   }
 
   formatTimestamp(ts) {
@@ -192,6 +199,9 @@ class DoorMan extends React.Component {
             `Skipping chimes (${this.state.skipChimesRemaining}s)` :
             'Skip chimes' }
         </button>
+        {this.state.skipChimesRemaining && (
+          <button onClick={this.enableChimes}>Enable chimes</button>
+        )}
         {stats.last_snap && (
           <div>
             {!this.state.snapLoading && (

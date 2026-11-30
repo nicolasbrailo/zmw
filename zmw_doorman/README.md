@@ -20,13 +20,14 @@ Doorbell event handler and notification coordinator. Orchestrates door events fr
 | `visitor_face_wait_secs` | After ZmwVisitorDetect reports a person, wait this long for a face before sending the person picture (see below) |
 | `visitor_notify_repeat_secs` | Don't notify the same person again within this time |
 | `visitor_notify_injected` | Also notify sessions from test clips injected into ZmwVisitorDetect |
+| `chime_skip_secs` | "Skip chimes" silences door chimes for this long, 5s to 10 minutes (doorbell rings still play). ZmwContactmon caps it to its `chime_skip_max_secs`, see below |
 
 ## Service Dependencies
 
 - **ZmwSpeakerAnnounce** -- plays doorbell chime sound
 - **ZmwSms** -- sends doorbell, motion and visitor photos over SMS, handles the `/door_snap` SMS command
 - **ZmwReolinkCams** -- provides camera snapshots, doorbell button press, and motion events
-- **ZmwContactmon** -- provides door contact sensor open/close events and chime control
+- **ZmwContactmon** -- provides door contact sensor open/close events; skipping chimes is relayed to it
 - **ZmwVisitorDetect** -- people and faces at the door, for the visitor SMS notifications
 
 ## WWW Endpoints
@@ -35,13 +36,22 @@ Doorbell event handler and notification coordinator. Orchestrates door events fr
 |------|--------|-------------|
 | `/` | GET | React monitoring UI (served from `www/` directory) |
 | `/stats` | GET | JSON: door statistics (press counts, motion counts, event history) |
-| `/contactmon_state` | GET | JSON: current contact monitor state (proxied from ZmwContactmon) |
+| `/chimes_state` | GET | JSON: `skipping_chimes`, `skipping_chimes_timeout_secs` (seconds left, or null) |
 | `/request_snap` | PUT | Request a new snapshot from the doorbell camera |
-| `/skip_chimes` | PUT | Skip pending contact sensor chimes; returns updated state |
+| `/skip_chimes` | PUT | Skip chimes for `chime_skip_secs`; returns the chimes state |
+| `/enable_chimes` | PUT | Stop skipping chimes; returns the chimes state |
 | `/get_snap/<filename>` | GET | Serve a camera snapshot image by filename |
 | `/get_cams_svc_url` | GET | JSON: URL of the ZmwReolinkCams web UI |
 | `/get_contactmon_svc_url` | GET | JSON: URL of the ZmwContactmon web UI |
 | `/get_visitor_detect_svc_url` | GET | JSON: URL of the ZmwVisitorDetect web UI |
+
+## Skipping chimes
+
+The web UI's "Skip chimes" is the main switch: it silences the door's chimes for `chime_skip_secs`, and relays the
+skip (with the same timeout) to ZmwContactmon, which silences its other sensors. Doorbell rings are never skipped.
+The relay is one way: skipping chimes from ZmwContactmon's own UI doesn't affect this service. If ZmwContactmon
+restarts during a skip, it gets the time left. If `chime_skip_secs` is over ZmwContactmon's `chime_skip_max_secs`,
+ZmwContactmon logs an error and skips its sensors' chimes for its maximum, so they may come back before the door's.
 
 ## Door-Open Scene
 
