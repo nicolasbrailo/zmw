@@ -1,6 +1,6 @@
 # ZmwDoorman
 
-Doorbell event handler and notification coordinator. Orchestrates door events from a Reolink camera and contact sensor, playing announcement sounds, sending photos over SMS, and managing a door-open lighting scene.
+Doorbell event handler and notification coordinator. Orchestrates door events using signals from contact sensors, doorbell camera information and wifi presence signals. Plays the doorbell and door open chimes, sending photos over SMS, and managing a door-open lighting scene.
 
 ![](README_screenshot.png)
 
@@ -11,6 +11,8 @@ Doorbell event handler and notification coordinator. Orchestrates door events fr
 | `doorbell_announce_volume` | Volume level for speaker announcements on button press |
 | `doorbell_announce_sound` | Sound file name (served from `www/` directory) to play on button press |
 | `doorbell_contact_sensor` | Name of the Zigbee contact sensor on the door |
+| `door_open_chime` | Played when the door opens: a path in `www/` (eg `/win95.mp3`), a full URL, or `null` for none. Checked at startup |
+| `door_chime_volume` | Volume for the door open chime (`"default"`: ZmwSpeakerAnnounce's) |
 | `doorbell_cam_alias` | `cam_alias` of the doorbell camera, as configured in ZmwReolinkCams |
 | `door_open_scene_thing_to_manage` | List of Zigbee light names to control in the door-open scene |
 | `door_open_scene_timeout_secs` | Seconds before the door-open scene auto-expires |
@@ -24,7 +26,7 @@ Doorbell event handler and notification coordinator. Orchestrates door events fr
 
 ## Service Dependencies
 
-- **ZmwSpeakerAnnounce** -- plays doorbell chime sound
+- **ZmwSpeakerAnnounce** -- plays the doorbell and door open chimes
 - **ZmwSms** -- sends doorbell, motion and visitor photos over SMS, handles the `/door_snap` SMS command
 - **ZmwReolinkCams** -- provides camera snapshots, doorbell button press, and motion events
 - **ZmwContactmon** -- provides door contact sensor open/close events; skipping chimes is relayed to it
@@ -45,9 +47,15 @@ Doorbell event handler and notification coordinator. Orchestrates door events fr
 | `/get_contactmon_svc_url` | GET | JSON: URL of the ZmwContactmon web UI |
 | `/get_visitor_detect_svc_url` | GET | JSON: URL of the ZmwVisitorDetect web UI |
 
+## Door chime
+
+This service plays the door's chime (`door_open_chime`) when it opens, not ZmwContactmon: configure ZmwContactmon with
+no `sound_asset_announce`/`tts_announce` for `doorbell_contact_sensor` (its SMS, timeout and curfew actions still
+work), or the door chimes twice. Closing the door plays nothing: it closes a few seconds after opening.
+
 ## Skipping chimes
 
-The web UI's "Skip chimes" is the main switch: it silences the door's chimes for `chime_skip_secs`, and relays the
+The web UI's "Skip chimes" (or `skip_chimes` over MQTT) is the main switch: it silences the door's chimes for `chime_skip_secs`, and relays the
 skip (with the same timeout) to ZmwContactmon, which silences its other sensors. Doorbell rings are never skipped.
 The relay is one way: skipping chimes from ZmwContactmon's own UI doesn't affect this service. If ZmwContactmon
 restarts during a skip, it gets the time left. If `chime_skip_secs` is over ZmwContactmon's `chime_skip_max_secs`,
@@ -110,6 +118,26 @@ List of events: doorbell presses, motion, door open, visitors notified. Response
 
 _No parameters._
 
+#### `skip_chimes`
+
+Temporarily disable/silence/mute the front door's chimes (and, relayed to ZmwContactmon, other contact sensors' chimes). Doorbell rings still play. Response on chimes_state_reply
+
+| Param | Description |
+|-------|-------------|
+| `timeout?` | Seconds to skip chimes (5 to 600; out of range values are clamped), defaults to chime_skip_secs |
+
+#### `enable_chimes`
+
+Re-enable chimes immediately. Response on chimes_state_reply
+
+_No parameters._
+
+#### `get_chimes_state`
+
+Are chimes being skipped. Response on chimes_state_reply
+
+_No parameters._
+
 #### `get_mqtt_description`
 
 Service description
@@ -168,6 +196,15 @@ Door stats
 | `history` | list of event records |
 | `motion_in_progress` | bool |
 | `door_open_in_progress` | bool |
+
+#### `chimes_state_reply`
+
+Chimes state, after skip_chimes, enable_chimes or get_chimes_state
+
+| Param | Description |
+|-------|-------------|
+| `skipping_chimes` | bool |
+| `skipping_chimes_timeout_secs` | Seconds until chimes play again, or null |
 
 #### `get_mqtt_description_reply`
 

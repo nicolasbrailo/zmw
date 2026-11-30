@@ -52,11 +52,11 @@ When `curfew_hour` is configured, a daily check runs at that time. Any sensor in
 
 #### `skip_chimes`
 
-Temporarily disable/silence/mute door chime notifications
+Temporarily disable/silence/mute this service's contact sensor chimes. Some doors' chimes may be played by another service (eg ZmwDoorman's front door): use that service's skip_chimes, which also relays to this one
 
 | Param | Description |
 |-------|-------------|
-| `timeout?` | Seconds to skip chimes |
+| `timeout?` | Seconds to skip chimes (clamped to 5..chime_skip_max_secs) |
 
 #### `enable_chimes`
 

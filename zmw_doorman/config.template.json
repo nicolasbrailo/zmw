@@ -21,7 +21,11 @@
   "doorbell_contact_sensor": "ContactSensor_FrontDoor",
   "doorbell_announce_sound": "/knockknock.mp3",
   "doorbell_announce_volume": 60,
-  "chime_skip_secs_comment": "'Skip chimes' (web UI) silences the door's chimes for this long. Doorbell rings still play. Between 5 seconds and 10 minutes. Also relayed to ZmwContactmon for its other sensors, which caps it to its chime_skip_max_secs (logging an error)",
+  "door_open_chime_comment": "Played when doorbell_contact_sensor opens: a path in this service's www dir (eg /win95.mp3), a full URL, or null for none. Note that if ZmwContactmon also monitors the same sensor and plays a sound for it, the chime will be duplicated",
+  "door_open_chime": "/win95.mp3",
+  "door_chime_volume_comment": "Volume for the door open chime, or \"default\" for ZmwSpeakerAnnounce's",
+  "door_chime_volume": "default",
+  "chime_skip_secs_comment": "'Skip chimes' (web UI, or skip_chimes over MQTT without a timeout) silences the door's chimes for this long. Doorbell rings still play. Between 5 seconds and 10 minutes. Also relayed to ZmwContactmon for its other sensors, which caps it to its chime_skip_max_secs (logging an error)",
   "chime_skip_secs": 120,
 
   "presence_correlation_window_secs_comment": "Time window to correlate user arrival with door open events",

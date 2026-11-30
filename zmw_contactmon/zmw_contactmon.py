@@ -81,8 +81,10 @@ class ZmwContactmon(ZmwMqttService):
             "llm_context_extra": self._build_llm_context_extra(),
             "commands": {
                 "skip_chimes": {
-                    "description": "Temporarily disable/silence/mute door chime notifications",
-                    "params": {"timeout?": "Seconds to skip chimes"}
+                    "description": "Temporarily disable/silence/mute this service's contact sensor chimes. Some "
+                                   "doors' chimes may be played by another service (eg ZmwDoorman's front door): "
+                                   "use that service's skip_chimes, which also relays to this one",
+                    "params": {"timeout?": "Seconds to skip chimes (clamped to 5..chime_skip_max_secs)"}
                 },
                 "enable_chimes": {
                     "description": "Re-enable chimes immediately",
