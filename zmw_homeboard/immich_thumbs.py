@@ -1,6 +1,6 @@
 """Thumbnails of the pictures on the homeboards, fetched from Immich.
 
-A device says which Immich asset is on screen (`id` in its `state/displayed_photo`), but the `src_url` it
+A device says which Immich asset is on screen (`immich_id` in its `state/displayed_photo`), but the `src_url` it
 publishes needs an API key, so a browser can't load it. This fetches Immich's small thumbnail of an asset with a
 key of our own. Only the asset id is taken from the device: the server and key come from our config, so a device
 (or a stray retained record) can't make us send the key somewhere else.
@@ -29,6 +29,11 @@ def as_asset_id(v):
     if isinstance(v, str) and _ASSET_ID_RE.match(v):
         return v.lower()
     return None
+
+
+def displayed_asset_id(displayed_photo):
+    """The Immich asset on screen, from a homeboard's `state/displayed_photo`, or None."""
+    return as_asset_id((displayed_photo or {}).get('immich_id'))
 
 
 class ImmichThumbs:

@@ -899,11 +899,16 @@ Then, once it has recorded what was said after it (unless nothing was), on
 
 ```json
 {"id": 12, "ts": 1764150003, "format": "wav", "sample_rate": 16000,
- "duration_ms": 2480, "end": "silence", "audio_b64": "..."}
+ "duration_ms": 2480, "end": "silence", "audio_b64": "...",
+ "ww_trigger_audio_b64": "...", "ww_score": 0.83}
 ```
 
 The audio is 16 bit mono WAV, base64 since the bus only carries JSON, at most 8 seconds (about 350 KB
-encoded). `end` is why the recording stopped: `silence` or `too_long`. The prefix in the topic is who
+encoded). `end` is why the recording stopped: `silence` or `too_long`. For debugging misfires, the device also
+sends what set the wake word off: `ww_trigger_audio_b64`, the 2 s just before the recording, in the same format
+(played one after the other they're continuous; about 85 KB more, so a message is at most about 430 KB), and
+`ww_score`, the score that triggered it. Either is null if the device couldn't read it; the recording is used
+without them. The prefix in the topic is who
 asked, and where replies go; the `id` is what they must carry, since the device drops replies to any
 request but the one on its screen:
 
@@ -918,8 +923,10 @@ The device says "No answer" if neither arrives within 15 seconds of sending.
 For now this service only logs `triggered`, and saves each recording to a file with a random name in the config's
 `wakeword_dir` (the newest 50 are kept; `null` to not save them), logging its path. It's in the services' shared
 scratch dir (`~/run/baticasa/tmp`), so ZmwSpeechToText can read it by path. Next to each `<name>.wav` goes a
-`<name>.json` with the recording's fields (all but the audio), the homeboard it came from (`hb_id`) and when we got
-it (`received`, unix time). `wakeword.html` lists them, for debugging.
+`<name>.json` with the recording's fields (all but the audio; `ww_score` included), the homeboard it came from
+(`hb_id`) and when we got it (`received`, unix time), and the trigger audio goes to `<name>.trigger.wav`
+(`ww_trigger_file` in the `.json`; null when the device didn't send it). Both are logged too. `wakeword.html`
+lists them, with the score and a link to the trigger audio, for debugging.
 Retained events, events from prefixes without an `availability` record, and ones without a numeric id
 are dropped. Each saved recording is sent to ZmwSpeechToText: `transcribe` with its `wav_path`, `source`
 `homeboard/<prefix>` (who asked, as ZmwSpeechToText's history and UI show it) and `req_id` the file's name without
@@ -942,7 +949,7 @@ which forward to the same commands as the MQTT interface:
 | `/get_homeboards_state` | GET | everything the UI renders (below) |
 | `/thumbnail_immich/<asset id>` | GET | thumbnail of an Immich picture on screen (below) |
 | `/wakeword/ls` | GET | the wake word recordings kept, newest first, with their metadata |
-| `/wakeword/file/<name>` | GET | download one of them |
+| `/wakeword/file/<name>` | GET | download one of them, or its trigger audio (`<name>.trigger.wav`) |
 | `/cmd/<hb_id>/next`, `/cmd/<hb_id>/prev` | GET | move the slideshow |
 | `/cmd/<hb_id>/force_on`, `/cmd/<hb_id>/force_off` | GET | screen on/off |
 | `/cmd/<hb_id>/set_transition_time_secs/<secs>` | GET | seconds per picture, at least 1 |
@@ -958,7 +965,7 @@ sent, or null; what each device is actually running is in its
 `device_state.slideshow.album_filter`.
 
 Thumbnails come from Immich, with this service's own key (config `immich`, required), by asset id: the same
-picture has the same URL on every homeboard. Only the asset `id` in `displayed_photo` is taken from the device,
+picture has the same URL on every homeboard. Only the asset id in `displayed_photo` (`immich_id`) is taken from the device,
 never its `src_url`, so a device can't make us send the key elsewhere. Only pictures on some homeboard's screen
 are fetched, so this can't browse Immich; the last few fetched are still served after the boards move on. A
 thumbnail is cached by the browser for a day (an asset never changes picture).
@@ -1827,8 +1834,8 @@ Service description
 
 # ZmwSms
 
-Sends SMS for other services, over Telegram and WhatsApp. Services don't pick a backend: they send an SMS tagged
-with who sends it (`msg_source`) and why (`msg_reason`), and this service decides which backend delivers it. SMS
+Sends SMS for other services, over Telegram, WhatsApp and Delta Chat. Services don't pick a backend: they send an SMS
+tagged with who sends it (`msg_source`) and why (`msg_reason`), and this service decides which backend delivers it. SMS
 commands and voice messages users send are relayed back over this service's topic.
 
 ## Configuration
@@ -1841,6 +1848,7 @@ commands and voice messages users send are relayed back over this service's topi
 | `allowed_paths` | Dirs `send_photo` may upload files from (eg cam snapshots); paths elsewhere are rejected |
 | `telegram` | Telegram backend config (see below), `null` to disable it |
 | `whatsapp` | WhatsApp backend config (see below), `null` to disable it |
+| `deltachat` | Delta Chat backend config (see below), `null` to disable it |
 
 Routing an SMS to a disabled backend is a startup error.
 
@@ -1868,6 +1876,37 @@ Routing an SMS to a disabled backend is a startup error.
 WhatsApp only sends photos, as template messages (`sample_purchase_feedback` by default): the API doesn't allow
 standalone images to users who haven't recently interacted with the bot. Text isn't implemented, and is dropped with a
 warning. It takes considerable setup on the Facebook developer dashboard: see `whatsapp.py`.
+
+### Delta Chat
+
+| Key | Description |
+|-----|-------------|
+| `addr` | The bot's address (see Setup) |
+| `password` | The bot's password on its relay |
+| `private_key_b64` | The bot's private key: base64 of the binary key, as Delta Chat stores it |
+| `bot_name` | Display name for the bot |
+| `bcast_chat_id` | Chat ID SMS go to (eg a family group) |
+| `accepted_addrs` | Addresses the bot takes commands and voice messages from; everyone else is ignored |
+| `reason_map_chat` | Map of `msg_reason` to chat ID, for SMS that go to another chat |
+| `voice_download_path` | Directory voice messages are copied to, in the shared scratch dir |
+
+The bot runs the Delta Chat core, `deltachat-rpc-server` (a Rust binary from PyPI, pinned with its hash in
+`Pipfile.lock`), as a child process, talking JSON-RPC over its stdin/stdout. The core keeps its state (message
+history, contacts, chats, and a copy of the key) in `deltachat_accounts/`, in the run dir. That dir is disposable: if
+it's missing, the service makes the account again from `config.json`. Losing it loses the bot's history, and changes
+its chat ids: update `bcast_chat_id` (and `reason_map_chat`) once the group is back. The core shares this service's
+sandbox, so it can read the Telegram and WhatsApp tokens too.
+
+Setup: make the bot's profile in the Delta Chat app, and hand its credentials to this service:
+1. In Delta Chat on a phone, add a new profile for the bot (not your own: the bot's messages would come from you, so
+   they wouldn't notify you). Set its name, create the family group, and invite everyone to it.
+2. Export the profile's backup (Settings, Chats and media, Export backup; no passphrase), and copy it to this host.
+3. `make print_dchat_creds DCHAT_BACKUP=<file>` prints its `addr`, `password` and `private_key_b64`: put them in the
+   `deltachat` section of `config.json`. Then delete the backup, and remove the bot's profile from the phone, so only
+   this service uses the account.
+4. Start zmw_sms: it sets up the account, and logs its invite link (to add people later).
+5. Post something in the group: the service logs the message's sender and chat id. The chat id goes in
+   `bcast_chat_id`, the family's addresses in `accepted_addrs`.
 
 ## Routing
 
@@ -1927,19 +1966,21 @@ limits (150 chars / 20 words), so bots can send long commands (eg `/bot_shout` w
 
 ## Commands and voice messages
 
-`register_command` registers an SMS command in every backend that supports commands (Telegram). When a user invokes
-one, it's announced as `on_command/<cmd>`, with its `msg_id`.
+`register_command` registers an SMS command in every backend that supports commands (Telegram, Delta Chat). When a
+user invokes one, it's announced as `on_command/<cmd>`, with its `msg_id`. Delta Chat has no command menu: a message
+starting with `/` is a command, and `/help` lists them.
 
-Telegram voice and audio messages are downloaded and transcoded to WAV (PCM 16-bit, 16kHz mono) for STT, and announced
+Telegram and Delta Chat voice and audio messages are downloaded and transcoded to WAV (PCM 16-bit, 16kHz mono) for STT, and announced
 as `on_voice`, also with its `msg_id`:
 - Messages longer than 60 seconds are dropped
 - Transcoded WAV files larger than 5MB are discarded
 - At most 30 voice files are kept on disk; oldest are cleaned up automatically
 - Supported input formats: OGG, MP3, M4A, WAV, FLAC, AAC
 
-Built-in Telegram commands:
+Built-in Telegram and Delta Chat commands:
 - `/ping` - Replies with PONG, or echoes back arguments
-- `/stfu <minutes>` - Suppresses all outgoing Telegram SMS for N minutes (default 10)
+- `/stfu <minutes>` - Suppresses all outgoing SMS of that backend for N minutes (default 10)
+- `/help` - Lists commands (Delta Chat only: Telegram shows its command menu)
 
 ## WWW
 

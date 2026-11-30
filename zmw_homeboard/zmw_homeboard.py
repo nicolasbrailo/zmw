@@ -16,7 +16,7 @@ from zzmw_lib.zmw_mqtt_service import ZmwMqttService
 
 from homeboard_janitor import HomeboardJanitor, is_gone
 from homeboard_mqtt import HomeboardMqtt, as_year
-from immich_thumbs import ImmichThumbs, as_asset_id
+from immich_thumbs import ImmichThumbs, as_asset_id, displayed_asset_id
 
 from announce_overlay import AnnounceOverlay
 from overlay import Overlay
@@ -693,7 +693,7 @@ class ZmwHomeboard(ZmwMqttService):
         asset_id = as_asset_id(asset_id)
         if asset_id is None:
             return abort(404, description="Not an Immich asset id")
-        on_screen = {as_asset_id((hb['displayed_photo'] or {}).get('id')) for hb in self._core.list_homeboards()}
+        on_screen = {displayed_asset_id(hb['displayed_photo']) for hb in self._core.list_homeboards()}
         try:
             body, ctype = self._thumbs.get(asset_id, may_fetch=asset_id in on_screen)
         except LookupError as e:

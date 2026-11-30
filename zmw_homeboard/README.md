@@ -165,7 +165,7 @@ sent, or null; what each device is actually running is in its
 `device_state.slideshow.album_filter`.
 
 Thumbnails come from Immich, with this service's own key (config `immich`, required), by asset id: the same
-picture has the same URL on every homeboard. Only the asset `id` in `displayed_photo` is taken from the device,
+picture has the same URL on every homeboard. Only the asset id in `displayed_photo` (`immich_id`) is taken from the device,
 never its `src_url`, so a device can't make us send the key elsewhere. Only pictures on some homeboard's screen
 are fetched, so this can't browse Immich; the last few fetched are still served after the boards move on. A
 thumbnail is cached by the browser for a day (an asset never changes picture).

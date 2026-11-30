@@ -89,9 +89,15 @@ class Homeboard extends React.Component {
   // showing an Immich picture. It's by Immich asset id, so each picture has its
   // own URL, the same on every homeboard: the browser caches it once.
   static thumbUrl(hb) {
-    const id = hb.displayed_photo && hb.displayed_photo.id;
-    if (typeof id !== 'string' || !id) return null;
+    const id = Homeboard.assetId(hb);
+    if (!id) return null;
     return `/thumbnail_immich/${encodeURIComponent(id)}`;
+  }
+
+  // The Immich asset id of the picture on screen, or null
+  static assetId(hb) {
+    const id = hb && hb.displayed_photo && hb.displayed_photo.immich_id;
+    return (typeof id === 'string' && id) ? id : null;
   }
 
   // onDone, if given, runs once the new state is rendered (or the fetch failed)
@@ -129,7 +135,7 @@ class Homeboard extends React.Component {
 
   photoId(hbId) {
     const hb = this.state.homeboards.find((h) => h.id === hbId);
-    return (hb && hb.displayed_photo && hb.displayed_photo.id) || null;
+    return Homeboard.assetId(hb);
   }
 
   // A homeboard publishes its new picture a moment after taking next/prev, and
