@@ -158,7 +158,7 @@ class ZmwContactmon(ZmwMqttService):
 
     def _on_sensor_change(self, thing, contact, contact_action, prev_contact_state, entering_non_normal):
         log.info("Sensor %s transitions from %s to %s. Will execute '%s' actions",
-                 thing.name, contact, prev_contact_state, contact_action)
+                 thing.name, prev_contact_state, contact, contact_action)
         self._exec.on_transition(thing.name, contact_action)
         self._timeouts.notify_change(thing, entering_non_normal)
 
@@ -166,7 +166,7 @@ class ZmwContactmon(ZmwMqttService):
                 "sensor": thing.name,
                 "contact": contact,
                 "prev_contact": prev_contact_state,
-                "entering_non_normal": prev_contact_state,
+                "entering_non_normal": entering_non_normal,
         })
 
     def _curfew(self):
