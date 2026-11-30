@@ -5,6 +5,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from deltachat_rpc_client.rpc import JsonRpcError
+
 from deltachat_bot import DeltaChatBot, _armor_private_key, parse_cmd
 
 
@@ -53,7 +55,8 @@ class TestDeltaChatBot:
         with patch.object(DeltaChatBot, '_run_forever'):
             self.bot = DeltaChatBot({'addr': 'bot@relay.example', 'password': 'pw', 'private_key_b64': 'S0VZ',
                                      'bot_name': 'Bot', 'accepted_addrs': ['Mom@relay.example'],
-                                     'voice_download_path': '/nonexistent'},
+                                     'voice_download_path': '/nonexistent', 'bcast_chat_id': 7,
+                                     'reason_map_chat': {}},
                                     self.on_command, self.on_voice)
         self.account = Mock()
         self.bot._account = self.account  # pylint: disable=protected-access
@@ -117,7 +120,8 @@ class TestGetAccount:
     def setup_method(self):
         with patch.object(DeltaChatBot, '_run_forever'):
             self.bot = DeltaChatBot({'addr': 'Bot@relay.example', 'password': 'pw', 'private_key_b64': 'S0VZ',
-                                     'bot_name': 'Bot', 'accepted_addrs': [], 'voice_download_path': '/nonexistent'},
+                                     'bot_name': 'Bot', 'accepted_addrs': [], 'voice_download_path': '/nonexistent',
+                                     'bcast_chat_id': 12, 'reason_map_chat': {'door_snap': 34}},
                                     Mock(), Mock())
         self.dc = Mock()
 
@@ -149,3 +153,20 @@ class TestGetAccount:
         self.dc.get_all_accounts.return_value = [account]
         with pytest.raises(ValueError):
             self.bot._get_account(self.dc)  # pylint: disable=protected-access
+
+    def test_known_chat_ids(self):
+        account = Mock()
+        self.bot._check_chat_ids(account)  # pylint: disable=protected-access
+        assert {c.args[0] for c in account.get_chat_by_id.call_args_list} == {12, 34}
+
+    def test_unknown_chat_id(self):
+        account = Mock()
+        def get_chat_by_id(chat_id):
+            chat = Mock(id=chat_id)
+            if chat_id == 34:
+                chat.get_basic_snapshot.side_effect = JsonRpcError({'code': -1, 'message': 'Query returned no rows'})
+            return chat
+        account.get_chat_by_id.side_effect = get_chat_by_id
+        account.get_chatlist.return_value = []
+        with pytest.raises(ValueError, match=r'\[34\]'):
+            self.bot._check_chat_ids(account)  # pylint: disable=protected-access

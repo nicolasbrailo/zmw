@@ -5,12 +5,14 @@ the account from the config if that's lost. """
 import base64
 import os
 import shutil
+import signal
 import sys
 import tempfile
 import threading
 import time
 
 from deltachat_rpc_client import DeltaChat, EventType, Rpc, SpecialContactId
+from deltachat_rpc_client.rpc import JsonRpcError
 
 from zzmw_lib.logs import build_logger
 
@@ -77,6 +79,8 @@ class DeltaChatBot:
         self._private_key = _armor_private_key(cfg['private_key_b64'])
         self._bot_name = cfg['bot_name']
         self._accepted_addrs = {addr.lower() for addr in cfg['accepted_addrs']}
+        # Every chat the backend sends to; checked on startup
+        self._chat_ids = {cfg['bcast_chat_id'], *cfg['reason_map_chat'].values()}
         self._voice_download_path = cfg['voice_download_path']
         self._on_command = on_command
         self._on_voice = on_voice
@@ -150,6 +154,13 @@ class DeltaChatBot:
         with Rpc(accounts_dir=ACCOUNTS_DIR, rpc_server_path=rpc_server_path()) as rpc:
             with self._rpc_lock:
                 account = self._get_account(DeltaChat(rpc))
+                try:
+                    self._check_chat_ids(account)
+                except ValueError as ex:
+                    # Not recoverable by restarting the core: crash, so the bad config shows up now and not on a send
+                    log.critical("%s. Shutting down the service", ex)
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    return
                 account.start_io()
                 log.info("Delta Chat bot running as %s. Invite link: %s",
                          self._addr, account.get_qr_code())
@@ -190,6 +201,20 @@ class DeltaChatBot:
         account.set_config("bot", "1")
         account.set_config("displayname", self._bot_name)
         return account
+
+    def _check_chat_ids(self, account):
+        """ Raises ValueError if a chat id in the config isn't one of the account's chats. Each account numbers its own
+        chats, so ids from the Delta Chat app on another device, or from an accounts dir that was lost, don't work """
+        missing = []
+        for chat_id in sorted(self._chat_ids):
+            try:
+                account.get_chat_by_id(chat_id).get_basic_snapshot()
+            except JsonRpcError:
+                missing.append(chat_id)
+        if missing:
+            known = ', '.join(f"{chat.id} ({chat.get_basic_snapshot().name})" for chat in account.get_chatlist())
+            raise ValueError(f"Delta Chat chat ids {missing} (bcast_chat_id or reason_map_chat) aren't chats of "
+                             f"{self._addr}. Its chats: {known or 'none'}")
 
     def _on_incoming(self, msg_id):
         with self._rpc_lock:
