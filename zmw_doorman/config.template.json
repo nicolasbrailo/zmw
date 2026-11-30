@@ -23,13 +23,5 @@
   "doorbell_announce_volume": 60,
 
   "presence_correlation_window_secs_comment": "Time window to correlate user arrival with door open events",
-  "presence_correlation_window_secs": 60,
-
-  "user_chime_overrides": [
-    {
-      "user": "Alice",
-      "contact_sensor": "ContactSensor_FrontDoor",
-      "override_url": "/welcome_alice.mp3"
-    }
-  ]
+  "presence_correlation_window_secs": 60
 }

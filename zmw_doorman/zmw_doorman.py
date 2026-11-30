@@ -45,11 +45,6 @@ class ZmwDoorman(ZmwMqttService):
         self._last_user_arrived = {}   # {user: timestamp}
         self._last_door_open = None    # timestamp or None
 
-        self._user_chime_overrides = {
-            entry["user"].lower(): entry
-            for entry in cfg.get("user_chime_overrides", [])
-        }
-
         self._door_open_scene = DoorOpenScene(cfg, self, sched)
         self._door_stats = DoorStats(sched)
 
@@ -299,20 +294,6 @@ class ZmwDoorman(ZmwMqttService):
             self.message_svc("ZmwSpeakerAnnounce", "tts", {"msg": f"Welcome back, {user}", "lang": "en"})
         else:
             log.info("%s arrived home (device: %s)", user, msg.get("device_hostname", "?"))
-            override = self._user_chime_overrides.get(user.lower())
-            if override:
-                url = override["override_url"]
-                if not url.startswith("http"):
-                    if not url.startswith("/"):
-                        url = "/" + url
-                    url = self._public_url_base + url
-                self.message_svc("ZmwContactmon", "chime_override", {
-                    "sensor_name": override["contact_sensor"],
-                    "action": "open",
-                    "url": url,
-                    "timeout": self._presence_correlation_window,
-                })
-                log.info("Chime override set for %s on %s", user, override["contact_sensor"])
 
     def _on_user_away(self, msg):
         user = msg.get("user", "unknown")
