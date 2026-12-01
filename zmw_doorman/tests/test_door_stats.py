@@ -58,19 +58,24 @@ class TestDoorStats:
         assert record.snap_path == '/path/to/snap1.jpg'
 
     def test_record_doorbell_press_updates_last_snap_path(self):
-        """Doorbell press with snap_path updates last_snap_path"""
+        """Doorbell press with snap_path updates last_snap_path and its time"""
         stats = DoorStats(self.scheduler)
 
-        stats.record_doorbell_press('/path/to/snap.jpg')
+        with patch('door_stats.time') as mock_time:
+            mock_time.time.return_value = 1000.0
+            stats.record_doorbell_press('/path/to/snap.jpg')
         assert stats._last_snap_path == '/path/to/snap.jpg'
+        assert stats._last_snap_time == 1000.0
 
     def test_record_doorbell_press_without_snap_does_not_update_last_snap(self):
-        """Doorbell press without snap_path does not update last_snap_path"""
+        """Doorbell press without snap_path does not update last_snap_path nor its time"""
         stats = DoorStats(self.scheduler)
         stats._last_snap_path = '/existing/snap.jpg'
+        stats._last_snap_time = 500.0
 
         stats.record_doorbell_press(None)
         assert stats._last_snap_path == '/existing/snap.jpg'
+        assert stats._last_snap_time == 500.0
 
     def test_doorbell_history_limited_to_10(self):
         """Doorbell history is limited to last 10 entries"""

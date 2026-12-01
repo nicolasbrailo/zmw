@@ -169,6 +169,7 @@ class DoorStats:
         self._doorbell_presses.append(record)
         if snap_path:
             self._last_snap_path = snap_path
+            self._last_snap_time = record.timestamp
         log.debug("Recorded doorbell press #%d today, snap_path=%s",
                   self._doorbell_press_count_today, snap_path)
         self._save_state()

@@ -5,23 +5,19 @@ import pathlib
 from datetime import datetime, timedelta
 
 from apscheduler.jobstores.base import JobLookupError
-from flask import send_file, jsonify
+from flask import jsonify
 
 from zzmw_lib.service_runner import service_runner
 from zzmw_lib.zmw_mqtt_service import ZmwMqttService
 from zzmw_lib.logs import build_logger
-from zzmw_lib.path_allowlist import PathAllowlist
 
+from door_chimes import DoorChimes
 from door_open_scene import DoorOpenScene
+from door_snaps import DoorSnaps
 from door_stats import DoorStats
-from snap_requests import SnapRequests
 from visitor_notifier import VisitorNotifier
 
 log = build_logger("ZmwDoorman")
-
-# Range for skipping chimes. ZmwContactmon's shortest skip is 5s too.
-_CHIME_SKIP_MIN_SECS = 5
-_CHIME_SKIP_MAX_SECS = 600
 
 class ZmwDoorman(ZmwMqttService):
     """Doorbell service handling visitor detection, notifications and door-open night scenes"""
@@ -33,14 +29,9 @@ class ZmwDoorman(ZmwMqttService):
         self._cfg = cfg
         self._sched = sched
         # Ensure required config keys exist
-        _ = self._cfg["doorbell_announce_volume"]
-        _ = self._cfg["doorbell_announce_sound"]
         _ = self._cfg["doorbell_contact_sensor"]
         _ = self._cfg["doorbell_cam_alias"]
         _ = self._cfg["relay_raw_cam_events"]
-        _ = self._cfg["door_chime_volume"]
-
-        self._snap_requests = SnapRequests(cfg["doorbell_cam_alias"], self.message_svc)
 
         self._presence_correlation_window = cfg.get('presence_correlation_window_secs', 60)
         self._last_user_arrived = {}   # {user: timestamp}
@@ -48,17 +39,10 @@ class ZmwDoorman(ZmwMqttService):
 
         self._door_open_scene = DoorOpenScene(cfg, self, sched)
         self._door_stats = DoorStats(sched)
+        self._door_snaps = DoorSnaps(cfg, self._door_stats, self.message_svc)
 
         # Set if ZmwReolinkCams doesn't know about our doorbell_cam_alias
         self._doorbell_cam_error = None
-
-        # Chimes are skipped until this time (epoch). We own the door's chimes; skips are relayed to ZmwContactmon, for
-        # its other sensors. Doorbell rings are never skipped.
-        self._chime_skip_secs = int(cfg['chime_skip_secs'])
-        if not _CHIME_SKIP_MIN_SECS <= self._chime_skip_secs <= _CHIME_SKIP_MAX_SECS:
-            raise ValueError(f"chime_skip_secs must be between {_CHIME_SKIP_MIN_SECS} and {_CHIME_SKIP_MAX_SECS} "
-                             f"seconds, not {self._chime_skip_secs}")
-        self._skip_chimes_until = 0
         self._last_motion_detected_time = 0
 
         # Forward ZmwVisitorDetect's events over SMS, instead of the raw camera events. They should be less noisy and
@@ -68,41 +52,21 @@ class ZmwDoorman(ZmwMqttService):
             self._schedule, lambda session_id, text: self._door_stats.record_visitor(text, session_id),
             send_new_visitor=lambda path, text: self._send_sms(path, text, 'door_new_visitor'))
 
-        # Snap paths come over MQTT, and we serve files from their dir: only accept those in allowed_paths
-        self._snaps_allowlist = PathAllowlist(cfg, "snapshots")
-
-        # Initialize snap directory from persisted last snap path
-        last_snap_path = self._allowed_snap(self._door_stats.get_last_snap_path())
-        if last_snap_path:
-            self._snap_directory = os.path.dirname(last_snap_path)
-            log.info("Restored snap directory from persisted state: %s", self._snap_directory)
-        else:
-            self._snap_directory = None
-
         www_path = os.path.join(pathlib.Path(__file__).parent.resolve(), 'www')
         www.serve_url('/get_cams_svc_url', self._get_cams_svc_url)
         www.serve_url('/get_contactmon_svc_url', self._get_contactmon_svc_url)
         www.serve_url('/get_visitor_detect_svc_url', self._get_visitor_detect_svc_url)
-        www.serve_url('/chimes_state', self._get_chimes_state)
         www.serve_url('/stats', self._door_stats.get_stats)
-        www.serve_url('/get_snap/<filename>', self._get_snap)
-        www.serve_url('/request_snap', self._snap_requests.request_from_www, methods=['PUT'])
-        www.serve_url('/skip_chimes', self._www_skip_chimes, methods=['PUT'])
-        www.serve_url('/enable_chimes', self._www_enable_chimes, methods=['PUT'])
-        self._public_url_base = www.register_www_dir(www_path)
+        www.serve_url('/get_last_snap', self._door_snaps.get_last_snap)
+        www.serve_url('/request_snap', self._door_snaps.request_from_www, methods=['PUT'])
+        public_url_base = www.register_www_dir(www_path)
 
-        # The door's chime (ZmwContactmon doesn't play it: its config has no sound for this sensor). Only on open: the
-        # door closes a few seconds later, that's not worth a sound.
-        self._door_open_chime_url = self._chime_url(www_path, 'door_open_chime')
-
-    def _chime_url(self, www_path, cfg_key):
-        """A chime's public URL: cfg_key is null (no chime), a path in our www dir (eg /chime.mp3) or a full URL"""
-        path = self._cfg[cfg_key]
-        if path is None or not path.startswith('/'):
-            return path
-        if not os.path.isfile(os.path.join(www_path, '.' + path)):
-            raise ValueError(f"{cfg_key} '{path}' is not a file in {www_path}")
-        return self._public_url_base + path
+        # Chimes are served from our www dir, so this needs its public URL (routes take precedence over the www dir's,
+        # in any order)
+        self._door_chimes = DoorChimes(cfg, www_path, public_url_base, self.message_svc)
+        www.serve_url('/chimes_state', self._door_chimes.get_state)
+        www.serve_url('/skip_chimes', self._door_chimes.skip, methods=['PUT'])
+        www.serve_url('/enable_chimes', self._door_chimes.enable, methods=['PUT'])
 
     def get_mqtt_description(self):
         return {
@@ -123,17 +87,16 @@ class ZmwDoorman(ZmwMqttService):
                 },
                 "skip_chimes": {
                     "description": "Temporarily disable/silence/mute the front door's chimes (and, relayed to "
-                                   "ZmwContactmon, other contact sensors' chimes). Doorbell rings still play. "
-                                   "Response on chimes_state_reply",
+                                   "ZmwContactmon, other contact sensors' chimes). Doorbell rings still play",
                     "params": {"timeout?": "Seconds to skip chimes (5 to 600; out of range values are clamped), "
                                            "defaults to chime_skip_secs"}
                 },
                 "enable_chimes": {
-                    "description": "Re-enable chimes immediately. Response on chimes_state_reply",
+                    "description": "Re-enable chimes immediately",
                     "params": {}
                 },
                 "get_chimes_state": {
-                    "description": "Are chimes being skipped. Response on chimes_state_reply",
+                    "description": "Are the door chimes being skipped (muted). Response on get_chimes_state_reply",
                     "params": {}
                 },
                 "get_mqtt_description": {
@@ -175,8 +138,8 @@ class ZmwDoorman(ZmwMqttService):
                                 "history": "list of event records", "motion_in_progress": "bool",
                                 "door_open_in_progress": "bool"}
                 },
-                "chimes_state_reply": {
-                    "description": "Chimes state, after skip_chimes, enable_chimes or get_chimes_state",
+                "get_chimes_state_reply": {
+                    "description": "Chimes state",
                     "payload": {"skipping_chimes": "bool",
                                 "skipping_chimes_timeout_secs": "Seconds until chimes play again, or null"}
                 },
@@ -199,19 +162,11 @@ class ZmwDoorman(ZmwMqttService):
                 self.publish_own_svc_message("get_stats_reply",
                     self._door_stats.get_stats())
             case "skip_chimes":
-                timeout = (payload or {}).get('timeout') or self._chime_skip_secs
-                try:
-                    timeout = int(timeout)
-                except (ValueError, TypeError):
-                    log.error("Ignoring skip_chimes request with invalid timeout '%s'", timeout)
-                    return
-                self._skip_chimes(timeout, 'MQTT')
-                self.publish_own_svc_message("chimes_state_reply", self._chimes_state())
+                self._door_chimes.skip((payload or {}).get('timeout'), 'MQTT')
             case "enable_chimes":
-                self._enable_chimes('MQTT')
-                self.publish_own_svc_message("chimes_state_reply", self._chimes_state())
+                self._door_chimes.enable('MQTT')
             case "get_chimes_state":
-                self.publish_own_svc_message("chimes_state_reply", self._chimes_state())
+                self.publish_own_svc_message("get_chimes_state_reply", self._door_chimes.get_state())
             case "get_mqtt_description":
                 self.publish_own_svc_message("get_mqtt_description_reply",
                     self.get_mqtt_description())
@@ -230,73 +185,18 @@ class ZmwDoorman(ZmwMqttService):
         url = self.get_known_services().get("ZmwVisitorDetect", {}).get("www")
         return jsonify({"url": url})
 
-    def _skip_chimes_remaining_secs(self):
-        return max(self._skip_chimes_until - time.time(), 0)
-
-    def _chimes_state(self):
-        remaining = self._skip_chimes_remaining_secs()
-        return {'skipping_chimes': remaining > 0,
-                'skipping_chimes_timeout_secs': remaining or None}
-
-    def _get_chimes_state(self):
-        return jsonify(self._chimes_state())
-
-    def _skip_chimes(self, secs, source):
-        clamped = min(max(secs, _CHIME_SKIP_MIN_SECS), _CHIME_SKIP_MAX_SECS)
-        if clamped != secs:
-            # Still skip: the requester wanted silence, ignoring the request would chime anyway
-            log.error("Request (%s) to skip chimes for %d seconds is out of range [%d, %d], skipping for %d seconds",
-                      source, secs, _CHIME_SKIP_MIN_SECS, _CHIME_SKIP_MAX_SECS, clamped)
-        log.info("Skipping chimes for %ds, requested via %s", clamped, source)
-        self._skip_chimes_until = time.time() + clamped
-        self.message_svc("ZmwContactmon", "skip_chimes", {'timeout': clamped})
-
-    def _enable_chimes(self, source):
-        log.info("Re-enabling chimes, requested via %s", source)
-        self._skip_chimes_until = 0
-        self.message_svc("ZmwContactmon", "enable_chimes", {})
-
-    def _www_skip_chimes(self):
-        self._skip_chimes(self._chime_skip_secs, 'web UI')
-        return self._get_chimes_state()
-
-    def _www_enable_chimes(self):
-        self._enable_chimes('web UI')
-        return self._get_chimes_state()
-
-    def _play_door_open_chime(self):
-        url = self._door_open_chime_url
-        if url is None:
-            return
-        if self._skip_chimes_remaining_secs() > 0:
-            log.info("Skipping chimes, not playing door open chime")
-            return
-        log.info("Door open, playing chime '%s'", url)
-        self.message_svc("ZmwSpeakerAnnounce", "play_asset", {'vol': self._cfg["door_chime_volume"],
-                                                              'public_www': url})
-
     def get_service_alerts(self):
         alerts = [self._doorbell_cam_error] if self._doorbell_cam_error else []
-        if self._skip_chimes_remaining_secs() > 0:
-            # The dashboard polls alerts every 30s: a countdown would be stale, the end time isn't
-            until = datetime.fromtimestamp(self._skip_chimes_until).strftime('%H:%M:%S')
-            alerts.append(f"Skipping door chimes until {until}")
-        return alerts
+        return alerts + self._door_chimes.get_alerts()
 
     def on_service_came_up(self, service_name):
         if service_name == "ZmwSms":
-            self._snap_requests.register_sms_command()
+            self._door_snaps.register_sms_command()
         if service_name == "ZmwReolinkCams":
             # Check our cam exists. Delay the request: our subscription to the service may not be ready yet,
             # so asking right away could lose the reply.
             self._sched.add_job(lambda: self.message_svc("ZmwReolinkCams", "ls_cams", {}),
                                 trigger='date', run_date=datetime.now() + timedelta(seconds=3))
-        if service_name == "ZmwContactmon":
-            # Contactmon restarted while we were skipping chimes: it lost the skip. Its shortest skip is 5s, so the
-            # last few seconds aren't worth relaying.
-            remaining = int(self._skip_chimes_remaining_secs())
-            if remaining >= _CHIME_SKIP_MIN_SECS:
-                self.message_svc("ZmwContactmon", "skip_chimes", {'timeout': remaining})
 
     def _check_doorbell_cam_exists(self, cams):
         alias = self._cfg["doorbell_cam_alias"]
@@ -322,7 +222,7 @@ class ZmwDoorman(ZmwMqttService):
                 pass
             case 'ZmwSms':
                 if subtopic.startswith("on_command/"):
-                    self._snap_requests.on_sms_cmd(subtopic[len("on_command/"):], msg)
+                    self._door_snaps.on_sms_cmd(subtopic[len("on_command/"):], msg)
             case 'ZmwReolinkCams':
                 if subtopic == "ls_cams_reply":
                     self._check_doorbell_cam_exists(msg)
@@ -335,7 +235,7 @@ class ZmwDoorman(ZmwMqttService):
                     return
                 match subtopic:
                     case "on_snap_ready":
-                        self.on_snap_ready(msg)
+                        self._door_snaps.on_snap_ready(msg)
                     case "on_doorbell_ring":
                         self.on_doorbell_ring(msg)
                     case "on_doorbell_ring_has_snapshot":
@@ -362,7 +262,7 @@ class ZmwDoorman(ZmwMqttService):
     def on_contact_report(self, msg_topic, msg):
         if self._cfg["doorbell_contact_sensor"] in msg_topic:
             if msg["entering_non_normal"] == True:
-                self._play_door_open_chime()
+                self._door_chimes.play_door_open()
                 self._door_open_scene.maybe_start()
                 self._door_stats.record_door_open()
                 self.publish_own_svc_message("on_door_opened", {})
@@ -401,31 +301,9 @@ class ZmwDoorman(ZmwMqttService):
                 self._last_door_open = None
                 return
 
-    def _allowed_snap(self, snap_path):
-        """snap_path if it's in allowed_paths, None if not (logged by the allowlist) or if there is no snap"""
-        if snap_path is None:
-            return None
-        return snap_path if self._snaps_allowlist.check(snap_path) else None
-
-    def on_snap_ready(self, msg):
-        """Handle camera snap ready event."""
-        if 'snap_path' not in msg:
-            log.error("Bad message format for snap_ready, missing path. Message: %s", msg)
-            return
-        snap_path = self._allowed_snap(msg['snap_path'])
-        if snap_path is None:
-            return
-        self._update_snap_directory(snap_path)
-        self._door_stats.record_snap(snap_path)
-        self._snap_requests.on_snap_ready(snap_path)
-
     def on_doorbell_ring(self, msg):
         """Handle the doorbell press as soon as it happens, before the camera has a snapshot."""
-        url = self._public_url_base + self._cfg["doorbell_announce_sound"]
-        log.info("Doorbell reports button pressed, announce '%s' over speakers", url)
-        self.message_svc("ZmwSpeakerAnnounce", "play_asset", {
-                            'vol': self._cfg.get("doorbell_announce_volume", "default"),
-                            'public_www': url})
+        self._door_chimes.play_doorbell_ring()
 
         # The streams are passed on so that viewers (eg homeboards) can show the door without depending on the
         # camera service
@@ -433,8 +311,7 @@ class ZmwDoorman(ZmwMqttService):
 
     def on_doorbell_ring_has_snapshot(self, msg):
         """Handle doorbell button press event, once the camera has a snapshot of it."""
-        snap_path = self._allowed_snap(msg.get('snap_path'))
-        self._update_snap_directory(snap_path)
+        snap_path = msg.get('snap_path')
         self._door_stats.record_doorbell_press(snap_path)
 
         # Announce over own MQTT topic
@@ -449,10 +326,9 @@ class ZmwDoorman(ZmwMqttService):
     def on_door_motion_detected(self, msg):
         """Handle door motion detection event."""
         # Update history and stats (unconditionally, as this doesn't spam messages, the user needs to ask for it)
-        snap_path = self._allowed_snap(msg.get('path_to_img'))
+        snap_path = msg.get('path_to_img')
         self._door_open_scene.pet_timer()
         self._door_stats.record_motion_start(snap_path)
-        self._update_snap_directory(snap_path)
 
         # Announce over own MQTT topic (before rate limiting, so subscribers always see it)
         self.publish_own_svc_message("on_motion_detected", {"snap_path": snap_path})
@@ -509,30 +385,5 @@ class ZmwDoorman(ZmwMqttService):
                 # Already ran
                 pass
         return cancel
-
-    def _update_snap_directory(self, snap_path):
-        """Update the snap directory from a full snap path. Follows the latest snap, in case the cam's
-        snap directory changed (eg the cam was renamed) since the directory was restored from persisted state."""
-        if snap_path is None:
-            return
-        snap_directory = os.path.dirname(snap_path)
-        if snap_directory != self._snap_directory:
-            self._snap_directory = snap_directory
-            log.info("Snap directory discovered: %s", self._snap_directory)
-
-    def _get_snap(self, filename):
-        """Serve a snap file by filename."""
-        if self._snap_directory is None:
-            return jsonify({'error': 'No snap directory available yet'}), 503
-
-        # Prevent path traversal attacks
-        if '/' in filename or '\\' in filename or '..' in filename:
-            return jsonify({'error': 'Invalid filename'}), 400
-
-        snap_path = self._snaps_allowlist.check(os.path.join(self._snap_directory, filename))
-        if snap_path is None or not os.path.isfile(snap_path):
-            return jsonify({'error': 'Snap not found'}), 404
-
-        return send_file(snap_path, mimetype='image/jpeg')
 
 service_runner(ZmwDoorman)

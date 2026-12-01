@@ -1,34 +1,52 @@
-"""Door snapshots requested by a user, from the web UI or over SMS (the door_snap command, via ZmwSms).
+"""Doorbell camera snapshot service
 
-Both ask ZmwReolinkCams for a snap. A UI request is only recorded in the door history (the UI shows the latest snap),
-an SMS request is answered with the snap, as a reply to the SMS that asked for it. The camera doesn't say which request
-a snap answers: the first snap within _REPLY_TIMEOUT_SECS of an SMS request is sent back. If several SMS requests
-arrive before a snap, only one reply is sent, to the latest.
+Snap paths come over MQTT, from ZmwReolinkCams' events (snap ready, doorbell ring, motion). We only forward them (eg
+over SMS) and record them in the door stats; the only file we open is the last snap, served to the UI.
+
+A user can request a snap from the web UI or over SMS (the door_snap command, via ZmwSms). Both ask ZmwReolinkCams for
+a snap.
 """
+import os
 import time
 
-from zzmw_lib.logs import build_logger
+from flask import send_file, jsonify
 
-log = build_logger("SnapRequests")
+from zzmw_lib.logs import build_logger
+from zzmw_lib.path_allowlist import PathAllowlist
+
+log = build_logger("DoorSnaps")
 
 # An SMS request is answered with a snap arriving within this time, later ones aren't sent
 _REPLY_TIMEOUT_SECS = 5
 _SMS_CMD = 'door_snap'
 
 
-class SnapRequests:
-    def __init__(self, cam_alias, message_svc, now=time.time):
+class DoorSnaps:
+    def __init__(self, cfg, door_stats, message_svc, now=time.time):
         """
         Args:
-            cam_alias: Camera to request snaps from (in ZmwReolinkCams)
+            cfg: Service config (doorbell_cam_alias, allowed_paths)
+            door_stats: DoorStats, which knows the last snap, and records new ones
             message_svc: fn(svc_name, cmd, payload), to message other services
             now: Clock
         """
-        self._cam_alias = cam_alias
+        self._cam_alias = cfg["doorbell_cam_alias"]
+        self._door_stats = door_stats
         self._message_svc = message_svc
         self._now = now
+        self._allowlist = PathAllowlist(cfg, "snapshots")
         self._sms_requested_at = None   # When the pending SMS request arrived, or None
         self._sms_request_msg_id = None  # msg_id of the SMS that requested the snap, to reply to it
+
+    def get_last_snap(self):
+        """Serve the last snap (of any kind: doorbell, motion, requested)"""
+        snap_path = self._door_stats.get_last_snap_path()
+        if snap_path is None:
+            return jsonify({'error': 'No snap yet'}), 404
+        snap_path = self._allowlist.check(snap_path)
+        if snap_path is None or not os.path.isfile(snap_path):
+            return jsonify({'error': 'Snap not found'}), 404
+        return send_file(snap_path, mimetype='image/jpeg')
 
     def register_sms_command(self):
         """Call when ZmwSms comes up, so it knows about our command"""
@@ -52,8 +70,14 @@ class SnapRequests:
         self._request_snap()
         return {'status': 'ok'}
 
-    def on_snap_ready(self, snap_path):
-        """A snap from our camera (already checked against allowed_paths): answers a pending SMS request, if any"""
+    def on_snap_ready(self, msg):
+        """ZmwReolinkCams' on_snap_ready for our camera: records it, and answers a pending SMS request, if any"""
+        snap_path = msg.get('snap_path')
+        if not snap_path:
+            log.error("Bad message format for snap_ready, missing path. Message: %s", msg)
+            return
+        self._door_stats.record_snap(snap_path)
+
         if self._sms_requested_at is None:
             log.debug("Received snap_ready command but it wasn't an SMS request, will not send over msg")
             return

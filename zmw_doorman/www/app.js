@@ -85,7 +85,7 @@ class DoorMan extends React.Component {
       if (!e.session_id) return e.msg;
       return <a href="#" onClick={(ev) => { ev.preventDefault(); this.openVisitorSession(e.session_id); }}>{e.msg}</a>;
     }
-    return e.snap ? <a href={`${this.props.api_base_path}/get_snap/${e.snap}`} target="_blank">{e.snap}</a> : '-';
+    return e.snap || '-';
   }
 
   fetchChimesState() {
@@ -205,9 +205,9 @@ class DoorMan extends React.Component {
         {stats.last_snap && (
           <div>
             {!this.state.snapLoading && (
-              <a href={`${this.props.api_base_path}/get_snap/${stats.last_snap}`} target="_blank">
-                <img key={this.state.snapKey} 
-                     src={`${this.props.api_base_path}/get_snap/${stats.last_snap}?t=${this.state.snapKey}`}
+              <a href={`${this.props.api_base_path}/get_last_snap?snap=${encodeURIComponent(stats.last_snap)}`} target="_blank">
+                <img key={this.state.snapKey}
+                     src={`${this.props.api_base_path}/get_last_snap?snap=${encodeURIComponent(stats.last_snap)}&t=${this.state.snapKey}`}
                      alt="Last snap" style={{maxWidth: '100%', maxHeight: '300px'}} />
               </a>
             )}
