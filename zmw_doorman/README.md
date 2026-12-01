@@ -104,7 +104,7 @@ ZmwSms's `service_filter`):
 | `door_motion` | Camera motion, only with `relay_raw_cam_events` |
 | `door_snap` | Reply to `/door_snap`, sent back to the backend that asked |
 
-Registers a `/door_snap` command with ZmwSms. When invoked, requests a snapshot from the doorbell camera and sends it back over SMS, to the backend the command came from. Snap requests that take longer than 5 seconds are discarded.
+Registers a `/door_snap` command with ZmwSms (`snap_requests.py`). When invoked, requests a snapshot from the doorbell camera and sends it back over SMS, as a reply to the message that asked, to the backend the command came from. Snap requests that take longer than 5 seconds are discarded.
 
 ## MQTT
 

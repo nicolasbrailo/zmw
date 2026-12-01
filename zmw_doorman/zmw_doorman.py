@@ -14,6 +14,7 @@ from zzmw_lib.path_allowlist import PathAllowlist
 
 from door_open_scene import DoorOpenScene
 from door_stats import DoorStats
+from snap_requests import SnapRequests
 from visitor_notifier import VisitorNotifier
 
 log = build_logger("ZmwDoorman")
@@ -23,12 +24,12 @@ _CHIME_SKIP_MIN_SECS = 5
 _CHIME_SKIP_MAX_SECS = 600
 
 class ZmwDoorman(ZmwMqttService):
-    """Doorbell service that handles button press events and motion detection."""
+    """Doorbell service handling visitor detection, notifications and door-open night scenes"""
 
     def __init__(self, cfg, www, sched):
         super().__init__(cfg, "zmw_doorman", scheduler=sched,
-                         svc_deps=['ZmwSpeakerAnnounce', 'ZmwSms',
-                                   'ZmwReolinkCams', 'ZmwContactmon', 'ZmwUnifiClientmon', 'ZmwVisitorDetect'])
+                         svc_deps=['ZmwContactmon', 'ZmwReolinkCams', 'ZmwSpeakerAnnounce', 'ZmwSms',
+                                   'ZmwUnifiClientmon', 'ZmwVisitorDetect'])
         self._cfg = cfg
         self._sched = sched
         # Ensure required config keys exist
@@ -39,11 +40,7 @@ class ZmwDoorman(ZmwMqttService):
         _ = self._cfg["relay_raw_cam_events"]
         _ = self._cfg["door_chime_volume"]
 
-        self._waiting_on_snap_request = None
-        # msg_id of the SMS that requested the snap, to send the snap back as a reply to it
-        self._snap_request_msg_id = None
-        self._snap_request_timeout_secs = 5
-        self._cmd_door_snap = 'door_snap'
+        self._snap_requests = SnapRequests(cfg["doorbell_cam_alias"], self.message_svc)
 
         self._presence_correlation_window = cfg.get('presence_correlation_window_secs', 60)
         self._last_user_arrived = {}   # {user: timestamp}
@@ -89,7 +86,7 @@ class ZmwDoorman(ZmwMqttService):
         www.serve_url('/chimes_state', self._get_chimes_state)
         www.serve_url('/stats', self._door_stats.get_stats)
         www.serve_url('/get_snap/<filename>', self._get_snap)
-        www.serve_url('/request_snap', self._request_snap, methods=['PUT'])
+        www.serve_url('/request_snap', self._snap_requests.request_from_www, methods=['PUT'])
         www.serve_url('/skip_chimes', self._www_skip_chimes, methods=['PUT'])
         www.serve_url('/enable_chimes', self._www_enable_chimes, methods=['PUT'])
         self._public_url_base = www.register_www_dir(www_path)
@@ -288,9 +285,7 @@ class ZmwDoorman(ZmwMqttService):
 
     def on_service_came_up(self, service_name):
         if service_name == "ZmwSms":
-            self.message_svc("ZmwSms", "register_command",
-                             {'cmd': self._cmd_door_snap,
-                              'descr': 'Take and send a doorbell cam picture'})
+            self._snap_requests.register_sms_command()
         if service_name == "ZmwReolinkCams":
             # Check our cam exists. Delay the request: our subscription to the service may not be ready yet,
             # so asking right away could lose the reply.
@@ -327,7 +322,7 @@ class ZmwDoorman(ZmwMqttService):
                 pass
             case 'ZmwSms':
                 if subtopic.startswith("on_command/"):
-                    self.on_sms_cmd(subtopic[len("on_command/"):], msg)
+                    self._snap_requests.on_sms_cmd(subtopic[len("on_command/"):], msg)
             case 'ZmwReolinkCams':
                 if subtopic == "ls_cams_reply":
                     self._check_doorbell_cam_exists(msg)
@@ -406,19 +401,6 @@ class ZmwDoorman(ZmwMqttService):
                 self._last_door_open = None
                 return
 
-    def on_sms_cmd(self, cmd, msg):
-        """Handle SMS commands."""
-        if cmd == self._cmd_door_snap:
-            log.info("User requested doorbell snap over SMS, requesting snap from camera")
-            if self._waiting_on_snap_request is not None:
-                log.warning(
-                    "A snap request is in progress. Requesting new snap. "
-                    "First snap to arrive will be sent, others will be ignored."
-                )
-            self._waiting_on_snap_request = time.time()
-            self._snap_request_msg_id = msg.get('msg_id')
-            self.message_svc("ZmwReolinkCams", "snap", {"cam_alias": self._cfg["doorbell_cam_alias"]})
-
     def _allowed_snap(self, snap_path):
         """snap_path if it's in allowed_paths, None if not (logged by the allowlist) or if there is no snap"""
         if snap_path is None:
@@ -435,25 +417,7 @@ class ZmwDoorman(ZmwMqttService):
             return
         self._update_snap_directory(snap_path)
         self._door_stats.record_snap(snap_path)
-
-        if self._waiting_on_snap_request is None:
-            log.debug("Received snap_ready command but it wasn't an SMS request, will not send over msg")
-            return
-
-        snap_rq_t = time.time() - self._waiting_on_snap_request
-        if snap_rq_t >= self._snap_request_timeout_secs:
-            log.warning(
-                "Snap was requested %d seconds ago, ignoring (max timeout %d)",
-                snap_rq_t, self._snap_request_timeout_secs
-            )
-            self._waiting_on_snap_request = None
-            return
-
-        log.info("Received camera snap, sending over SMS")
-        self.message_svc("ZmwSms", "send_photo", {
-            'path': snap_path, 'msg_source': 'zmw_doorman', 'msg_reason': 'door_snap',
-            'in_reply_to': self._snap_request_msg_id})
-        self._waiting_on_snap_request = None
+        self._snap_requests.on_snap_ready(snap_path)
 
     def on_doorbell_ring(self, msg):
         """Handle the doorbell press as soon as it happens, before the camera has a snapshot."""
@@ -570,10 +534,5 @@ class ZmwDoorman(ZmwMqttService):
             return jsonify({'error': 'Snap not found'}), 404
 
         return send_file(snap_path, mimetype='image/jpeg')
-
-    def _request_snap(self):
-        log.info("User requested new snap via web UI")
-        self.message_svc("ZmwReolinkCams", "snap", {"cam_alias": self._cfg["doorbell_cam_alias"]})
-        return jsonify({'status': 'ok'})
 
 service_runner(ZmwDoorman)
