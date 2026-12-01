@@ -1,4 +1,5 @@
-"""Doorbell event handler and notification service."""
+"""Door and doorbell manager: routes the doorbell camera, the door's contact sensor and the known users' phones to
+the door_* modules (chimes, snaps, presence, stats, door-open scene) and the visitor notifier."""
 import time
 import os
 import pathlib
@@ -21,7 +22,7 @@ from visitor_notifier import VisitorNotifier
 log = build_logger("ZmwDoorman")
 
 class ZmwDoorman(ZmwMqttService):
-    """Doorbell service handling visitor detection, notifications and door-open night scenes"""
+    """Connects other services' events to the door_* modules, and exposes them over MQTT and the web UI"""
 
     def __init__(self, cfg, www, sched):
         super().__init__(cfg, "zmw_doorman", scheduler=sched,
@@ -33,7 +34,6 @@ class ZmwDoorman(ZmwMqttService):
         _ = self._cfg["doorbell_contact_sensor"]
         _ = self._cfg["doorbell_cam_alias"]
         _ = self._cfg["relay_raw_cam_events"]
-
 
         self._door_open_scene = DoorOpenScene(cfg, self, sched)
         self._door_stats = DoorStats(sched)
@@ -51,9 +51,9 @@ class ZmwDoorman(ZmwMqttService):
             send_new_visitor=lambda path, text: self._send_sms(path, text, 'door_new_visitor'))
 
         www_path = os.path.join(pathlib.Path(__file__).parent.resolve(), 'www')
-        www.serve_url('/get_cams_svc_url', self._get_cams_svc_url)
-        www.serve_url('/get_contactmon_svc_url', self._get_contactmon_svc_url)
-        www.serve_url('/get_visitor_detect_svc_url', self._get_visitor_detect_svc_url)
+        www.serve_url('/get_cams_svc_url', lambda: self._svc_url("ZmwReolinkCams"))
+        www.serve_url('/get_contactmon_svc_url', lambda: self._svc_url("ZmwContactmon"))
+        www.serve_url('/get_visitor_detect_svc_url', lambda: self._svc_url("ZmwVisitorDetect"))
         www.serve_url('/stats', self._door_stats.get_stats)
         www.serve_url('/get_last_snap', self._door_snaps.get_last_snap)
         www.serve_url('/request_snap', self._door_snaps.request_from_www, methods=['PUT'])
@@ -172,17 +172,9 @@ class ZmwDoorman(ZmwMqttService):
             case _:
                 log.error("Ignoring unknown MQTT command '%s'", subtopic)
 
-    def _get_cams_svc_url(self):
-        url = self.get_known_services().get("ZmwReolinkCams", {}).get("www")
-        return jsonify({"url": url})
-
-    def _get_contactmon_svc_url(self):
-        url = self.get_known_services().get("ZmwContactmon", {}).get("www")
-        return jsonify({"url": url})
-
-    def _get_visitor_detect_svc_url(self):
-        url = self.get_known_services().get("ZmwVisitorDetect", {}).get("www")
-        return jsonify({"url": url})
+    def _svc_url(self, svc_name):
+        """The web UI's URL of another service (the UI links to them), null if it's unknown"""
+        return jsonify({"url": self.get_known_services().get(svc_name, {}).get("www")})
 
     def get_service_alerts(self):
         alerts = [self._doorbell_cam_error] if self._doorbell_cam_error else []
@@ -218,6 +210,7 @@ class ZmwDoorman(ZmwMqttService):
                 if not subtopic.startswith("publish_state_reply"):
                     self.on_contact_report(subtopic, msg)
             case 'ZmwSpeakerAnnounce':
+                # Nothing to do with its messages, but it's a dependency: without this, they'd be logged as unexpected
                 pass
             case 'ZmwSms':
                 if subtopic.startswith("on_command/"):
@@ -287,7 +280,7 @@ class ZmwDoorman(ZmwMqttService):
         self.publish_own_svc_message("on_doorbell_pressed", {"snap_path": snap_path})
 
         if snap_path is None:
-            log.warning("Doorbell button pressed but no snap available")
+            log.error("Doorbell button pressed but the camera has no snap, no message sent")
         else:
             log.info("Send visitor snap from doorbell camera")
             self._send_sms(snap_path, "RING!", 'doorbell')
