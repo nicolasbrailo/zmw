@@ -1,4 +1,4 @@
-""" Manages the door's sounds: rings, open door chimes
+""" Manages the door's sounds: rings, open door chimes, welcoming a user back
 
 ZmwContactmon can play chimes for sensors, but we manage the door here so that we can merge it with presence data (camera, wifi).
 Skipping chimes here (web UI or MQTT) is relayed to ZmwContactmon, so that it may also skip chimes at the same time. This is one
@@ -70,6 +70,13 @@ class DoorChimes:
         log.info("Doorbell reports button pressed, announce '%s' over speakers", self._chime_doorbell_url)
         self._message_svc("ZmwSpeakerAnnounce", "play_asset", {'vol': self._chime_doorbell_vol,
                                                                'public_www': self._chime_doorbell_url})
+
+    def play_welcome(self, user):
+        """A user just came home through the door"""
+        if self._skip_remaining_secs() > 0:
+            log.info("Skipping chimes, not welcoming %s", user)
+            return
+        self._message_svc("ZmwSpeakerAnnounce", "tts", {"msg": f"Welcome back, {user}", "lang": "en"})
 
     def _skip_remaining_secs(self):
         return max(self._skip_until - self._now(), 0)

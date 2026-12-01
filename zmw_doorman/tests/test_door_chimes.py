@@ -56,6 +56,16 @@ class TestDoorChimes:
         self.chimes.play_doorbell_ring()
         assert self.sent == [play('/ring.mp3', 60)]
 
+    def test_welcome_is_said(self):
+        self.chimes.play_welcome('Alice')
+        assert self.sent == [('ZmwSpeakerAnnounce', 'tts', {'msg': 'Welcome back, Alice', 'lang': 'en'})]
+
+    def test_skip_silences_welcome(self):
+        self.chimes.skip()
+        self.sent.clear()
+        self.chimes.play_welcome('Alice')
+        assert self.sent == []
+
     def test_skip_expires(self):
         self.chimes.skip()
         self.sent.clear()

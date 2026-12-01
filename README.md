@@ -498,15 +498,17 @@ Doorbell event handler and notification coordinator. Orchestrates door events us
 | `visitor_face_wait_secs` | After ZmwVisitorDetect reports a person, wait this long for a face before sending the person picture (see below) |
 | `visitor_notify_repeat_secs` | Don't notify the same person again within this time |
 | `visitor_notify_injected` | Also notify sessions from test clips injected into ZmwVisitorDetect |
-| `chime_skip_secs` | "Skip chimes" silences door chimes for this long, 5s to 10 minutes (doorbell rings still play). ZmwContactmon caps it to its `chime_skip_max_secs`, see below |
+| `presence_correlation_window_secs` | A user's phone joining the network and the door opening within this time are that user coming home (see below) |
+| `chime_skip_secs` | "Skip chimes" silences door chimes (and the welcome) for this long, 5s to 10 minutes (doorbell rings still play). ZmwContactmon caps it to its `chime_skip_max_secs`, see below |
 
 ## Service Dependencies
 
-- **ZmwSpeakerAnnounce** -- plays the doorbell and door open chimes
+- **ZmwSpeakerAnnounce** -- plays the doorbell and door open chimes, and says the welcome
 - **ZmwSms** -- sends doorbell, motion and visitor photos over SMS, handles the `/door_snap` SMS command
 - **ZmwReolinkCams** -- provides camera snapshots, doorbell button press, and motion events
 - **ZmwContactmon** -- provides door contact sensor open/close events; skipping chimes is relayed to it
 - **ZmwVisitorDetect** -- people and faces at the door, for the visitor SMS notifications
+- **ZmwUnifiClientmon** -- known users' phones joining or leaving the network, to tell who is coming home
 
 ## WWW Endpoints
 
@@ -531,11 +533,19 @@ work), or the door chimes twice. Closing the door plays nothing: it closes a few
 
 ## Skipping chimes
 
-The web UI's "Skip chimes" (or `skip_chimes` over MQTT) is the main switch: it silences the door's chimes for `chime_skip_secs`, and relays the
+The web UI's "Skip chimes" (or `skip_chimes` over MQTT) is the main switch: it silences the door's chimes (and the welcome, below) for `chime_skip_secs`, and relays the
 skip (with the same timeout) to ZmwContactmon, which silences its other sensors. Doorbell rings are never skipped.
 The relay is one way: skipping chimes from ZmwContactmon's own UI doesn't affect this service. If ZmwContactmon
 restarts during a skip, it loses it (its sensors may chime again before the door's skip ends). If `chime_skip_secs` is over ZmwContactmon's `chime_skip_max_secs`,
 ZmwContactmon logs an error and skips its sensors' chimes for its maximum, so they may come back before the door's.
+
+## Coming home
+
+`door_presence.py` matches a known user's phone joining the network (ZmwUnifiClientmon's `user_home`) with the door
+opening, within `presence_correlation_window_secs` of each other. Phones can take 30+ seconds to join, so either may come
+first. If the phone joined first, the door already chimed: nothing else is played. If the door opened first, the user is
+welcomed when their phone joins ("Welcome back, <user>", over ZmwSpeakerAnnounce's TTS; skipped while chimes are
+skipped). Each phone is matched to one door opening, and each door opening to one phone.
 
 ## Door-Open Scene
 

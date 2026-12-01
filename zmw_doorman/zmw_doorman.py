@@ -13,6 +13,7 @@ from zzmw_lib.logs import build_logger
 
 from door_chimes import DoorChimes
 from door_open_scene import DoorOpenScene
+from door_presence import DoorPresence
 from door_snaps import DoorSnaps
 from door_stats import DoorStats
 from visitor_notifier import VisitorNotifier
@@ -33,9 +34,6 @@ class ZmwDoorman(ZmwMqttService):
         _ = self._cfg["doorbell_cam_alias"]
         _ = self._cfg["relay_raw_cam_events"]
 
-        self._presence_correlation_window = cfg.get('presence_correlation_window_secs', 60)
-        self._last_user_arrived = {}   # {user: timestamp}
-        self._last_door_open = None    # timestamp or None
 
         self._door_open_scene = DoorOpenScene(cfg, self, sched)
         self._door_stats = DoorStats(sched)
@@ -64,6 +62,7 @@ class ZmwDoorman(ZmwMqttService):
         # Chimes are served from our www dir, so this needs its public URL (routes take precedence over the www dir's,
         # in any order)
         self._door_chimes = DoorChimes(cfg, www_path, public_url_base, self.message_svc)
+        self._door_presence = DoorPresence(cfg, self._door_chimes.play_welcome)
         www.serve_url('/chimes_state', self._door_chimes.get_state)
         www.serve_url('/skip_chimes', self._door_chimes.skip, methods=['PUT'])
         www.serve_url('/enable_chimes', self._door_chimes.enable, methods=['PUT'])
@@ -250,9 +249,9 @@ class ZmwDoorman(ZmwMqttService):
                         pass
             case 'ZmwUnifiClientmon':
                 if subtopic == "user_home":
-                    self._on_user_home(msg)
+                    self._door_presence.on_user_home(msg)
                 elif subtopic == "user_away":
-                    self._on_user_away(msg)
+                    self._door_presence.on_user_away(msg)
             case 'ZmwVisitorDetect':
                 if isinstance(msg, dict) and msg.get("cam_alias") == self._cfg["doorbell_cam_alias"]:
                     self._visitor_notifier.on_visitor_event(subtopic, msg)
@@ -266,40 +265,10 @@ class ZmwDoorman(ZmwMqttService):
                 self._door_open_scene.maybe_start()
                 self._door_stats.record_door_open()
                 self.publish_own_svc_message("on_door_opened", {})
-                self._correlate_door_open()
+                self._door_presence.on_door_open()
             else:
                 self._door_stats.record_door_close()
                 self.publish_own_svc_message("on_door_closed", {})
-
-    def _on_user_home(self, msg):
-        user = msg.get("user", None)
-        if not user:
-            return
-        now = time.time()
-        self._last_user_arrived[user] = now
-        door_opened_recently = now - (self._last_door_open or 0) <= self._presence_correlation_window
-        if door_opened_recently:
-            log.info("%s is back and was quick to open the door", user)
-            self._last_door_open = None
-            self._last_user_arrived.pop(user, None)
-            self.message_svc("ZmwSpeakerAnnounce", "tts", {"msg": f"Welcome back, {user}", "lang": "en"})
-        else:
-            log.info("%s arrived home (device: %s)", user, msg.get("device_hostname", "?"))
-
-    def _on_user_away(self, msg):
-        user = msg.get("user", "unknown")
-        self._last_user_arrived.pop(user, None)
-        log.info("%s left home (device: %s)", user, msg.get("device_hostname", "?"))
-
-    def _correlate_door_open(self):
-        now = time.time()
-        self._last_door_open = now
-        for user, arrived_t in list(self._last_user_arrived.items()):
-            if now - arrived_t <= self._presence_correlation_window:
-                log.info("%s is back home", user)
-                self._last_user_arrived.pop(user, None)
-                self._last_door_open = None
-                return
 
     def on_doorbell_ring(self, msg):
         """Handle the doorbell press as soon as it happens, before the camera has a snapshot."""

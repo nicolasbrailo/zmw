@@ -29,6 +29,6 @@
   "chime_skip_secs_comment": "'Skip chimes' (web UI, or skip_chimes over MQTT without a timeout) silences the door's chimes for this long. Doorbell rings still play. Between 5 seconds and 10 minutes. Also relayed to ZmwContactmon for its other sensors, which caps it to its chime_skip_max_secs (logging an error)",
   "chime_skip_secs": 120,
 
-  "presence_correlation_window_secs_comment": "Time window to correlate user arrival with door open events",
+  "presence_correlation_window_secs_comment": "A known user's phone joining the network (ZmwUnifiClientmon) and the door opening within this time are that user coming home. If the door opened first, the user is welcomed when the phone joins. Required",
   "presence_correlation_window_secs": 60
 }
