@@ -1,7 +1,6 @@
 """Unit tests for door_open_scene.py"""
 import pytest
 from unittest.mock import Mock, MagicMock, patch, call
-import time
 
 from door_open_scene import DoorOpenSceneLightManager, DoorOpenScene
 
@@ -26,7 +25,24 @@ class TestDoorOpenSceneLightManager:
         thing.turn_on = Mock()
         thing.turn_off = Mock()
         thing.on_any_change_from_mqtt = None
+        thing.actions = {'state': Mock(), 'brightness': Mock()}
+        thing.brightness = 100
+        thing.get = lambda key: {'brightness': thing.brightness}[key]
         return thing
+
+    @staticmethod
+    def _report(thing, is_on, brightness=100):
+        """The light reports its state over MQTT (changed or not)"""
+        thing.is_light_on.return_value = is_on
+        thing.brightness = brightness
+        thing.on_any_change_from_mqtt()
+
+    def _start_with(self, mock_z2m_class, *lights):
+        mgr = DoorOpenSceneLightManager(self.cfg, self.mqtt_client, self.scheduler)
+        cb_on_discovery = mock_z2m_class.call_args[1]['cb_on_z2m_network_discovery']
+        cb_on_discovery(True, {light.name: light for light in lights})
+        mgr.start()
+        return mgr
 
     @patch('door_open_scene.Z2MProxy')
     def test_basic_flow_start_and_stop(self, mock_z2m_class):
@@ -51,9 +67,7 @@ class TestDoorOpenSceneLightManager:
         assert "Light2" in mgr._known_things
 
         # Call start
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 1000
-            mgr.start()
+        mgr.start()
 
         # Lights should be turned on
         light1.turn_on.assert_called_once()
@@ -69,9 +83,7 @@ class TestDoorOpenSceneLightManager:
         mock_z2m.broadcast_things.reset_mock()
 
         # Call stop
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 2000
-            mgr.stop()
+        mgr.stop()
 
         # Lights should be turned off
         light1.turn_off.assert_called_once()
@@ -101,9 +113,7 @@ class TestDoorOpenSceneLightManager:
         assert "Light2" not in mgr._known_things
 
         # Call start
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 1000
-            mgr.start()
+        mgr.start()
 
         # Only light1 should be turned on
         light1.turn_on.assert_called_once()
@@ -130,9 +140,7 @@ class TestDoorOpenSceneLightManager:
         assert "Light2" not in mgr._known_things
 
         # Call start
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 1000
-            mgr.start()
+        mgr.start()
 
         # Only light1 should be managed
         light1.turn_on.assert_called_once()
@@ -141,37 +149,28 @@ class TestDoorOpenSceneLightManager:
         assert "Light2" not in broadcast_call_args
 
     @patch('door_open_scene.Z2MProxy')
-    def test_updates_ignored_during_ignore_period(self, mock_z2m_class):
-        """Updates are ignored for a period of time after start() and stop() are called,
-        and when this happens lights don't get removed from managed list"""
-        mock_z2m = Mock()
-        mock_z2m_class.return_value = mock_z2m
-
-        mgr = DoorOpenSceneLightManager(self.cfg, self.mqtt_client, self.scheduler)
-
+    def test_unchanged_reports_keep_light_managed(self, mock_z2m_class):
+        """Reports that don't change how the light looks (the echo of our command, periodic reports) don't release it,
+        however late they arrive"""
         light1 = self._create_mock_thing("Light1")
-        known_things = {"Light1": light1}
+        mgr = self._start_with(mock_z2m_class, light1)
 
-        cb_on_discovery = mock_z2m_class.call_args[1]['cb_on_z2m_network_discovery']
-        cb_on_discovery(True, known_things)
-
-        # Capture the on_any_change_from_mqtt callback
-        mqtt_callback = light1.on_any_change_from_mqtt
-
-        # Call start at time 1000
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 1000
-            mgr.start()
-
-        # Light should be in managing list
+        self._report(light1, is_on=True, brightness=100)   # Our turn_on applied
+        self._report(light1, is_on=True, brightness=100)   # Periodic report, much later
         assert "Light1" in mgr._managing_things
 
-        # Simulate MQTT update during ignore period (within 3 seconds)
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 1001  # Only 1 second after start
-            mqtt_callback()
+        mgr.stop()
+        light1.turn_off.assert_called_once()
 
-        # Light should still be in managing list (update was ignored)
+    @patch('door_open_scene.Z2MProxy')
+    def test_stale_off_report_before_our_command_keeps_light_managed(self, mock_z2m_class):
+        """A report saying the light is off, before it reported being on, predates our command"""
+        light1 = self._create_mock_thing("Light1")
+        mgr = self._start_with(mock_z2m_class, light1)
+
+        self._report(light1, is_on=False)
+        assert "Light1" in mgr._managing_things
+        self._report(light1, is_on=True)
         assert "Light1" in mgr._managing_things
 
     @patch('door_open_scene.Z2MProxy')
@@ -192,9 +191,7 @@ class TestDoorOpenSceneLightManager:
         cb_on_discovery(True, known_things)
 
         # Call start
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 1000
-            mgr.start()
+        mgr.start()
 
         # Light1 should be turned on (it was off)
         light1.turn_on.assert_called_once()
@@ -232,57 +229,60 @@ class TestDoorOpenSceneLightManager:
         assert callable(light2.on_any_change_from_mqtt)
 
     @patch('door_open_scene.Z2MProxy')
-    def test_updates_outside_ignore_period_remove_light(self, mock_z2m_class):
-        """When a light receives an update outside of the ignore period, they become
-        unmanaged and don't get updated by stop() anymore"""
-        mock_z2m = Mock()
-        mock_z2m_class.return_value = mock_z2m
-
-        mgr = DoorOpenSceneLightManager(self.cfg, self.mqtt_client, self.scheduler)
-
+    def test_brightness_change_releases_light(self, mock_z2m_class):
+        """Someone dims a managed light: it's not managed anymore, stop() leaves it on. Other lights are still
+        managed."""
         light1 = self._create_mock_thing("Light1")
         light2 = self._create_mock_thing("Light2")
-        known_things = {"Light1": light1, "Light2": light2}
+        mgr = self._start_with(mock_z2m_class, light1, light2)
 
-        cb_on_discovery = mock_z2m_class.call_args[1]['cb_on_z2m_network_discovery']
-        cb_on_discovery(True, known_things)
-
-        # Capture the on_any_change_from_mqtt callbacks
-        light1_mqtt_callback = light1.on_any_change_from_mqtt
-        light2_mqtt_callback = light2.on_any_change_from_mqtt
-
-        # Call start at time 1000
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 1000
-            mgr.start()
-
-        # Both lights should be in managing list
-        assert "Light1" in mgr._managing_things
-        assert "Light2" in mgr._managing_things
-
-        # Simulate MQTT update for Light1 outside ignore period (after 3 seconds)
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 1005  # 5 seconds after start
-            light1_mqtt_callback()
-
-        # Light1 should be removed from managing list
+        self._report(light1, is_on=True, brightness=100)
+        self._report(light2, is_on=True, brightness=100)
+        self._report(light1, is_on=True, brightness=40)
         assert "Light1" not in mgr._managing_things
-        # Light2 should still be managed
         assert "Light2" in mgr._managing_things
 
-        # Reset turn_off mocks
-        light1.turn_off.reset_mock()
-        light2.turn_off.reset_mock()
-
-        # Call stop
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 2000
-            mgr.stop()
-
-        # Light1 should NOT be turned off (it was unmanaged)
+        mgr.stop()
         light1.turn_off.assert_not_called()
-        # Light2 should be turned off
         light2.turn_off.assert_called_once()
+
+    @patch('door_open_scene.Z2MProxy')
+    def test_turned_off_releases_light(self, mock_z2m_class):
+        """Someone turns a managed light off: it's not managed anymore (if they turn it on again, stop() leaves it)"""
+        light1 = self._create_mock_thing("Light1")
+        mgr = self._start_with(mock_z2m_class, light1)
+
+        self._report(light1, is_on=True)
+        self._report(light1, is_on=False)
+        assert "Light1" not in mgr._managing_things
+        self._report(light1, is_on=True)
+
+        mgr.stop()
+        light1.turn_off.assert_not_called()
+
+    @patch('door_open_scene.Z2MProxy')
+    def test_light_without_brightness(self, mock_z2m_class):
+        """On/off only lights are released when turned off, and kept on any other report"""
+        light1 = self._create_mock_thing("Light1")
+        light1.actions = {'state': Mock()}
+        mgr = self._start_with(mock_z2m_class, light1)
+
+        self._report(light1, is_on=True)
+        self._report(light1, is_on=True)
+        assert "Light1" in mgr._managing_things
+        self._report(light1, is_on=False)
+        assert "Light1" not in mgr._managing_things
+
+    @patch('door_open_scene.Z2MProxy')
+    def test_reports_after_stop_are_ignored(self, mock_z2m_class):
+        """After stop(), our own turn_off echo (or anything else) doesn't affect the next scene"""
+        light1 = self._create_mock_thing("Light1")
+        mgr = self._start_with(mock_z2m_class, light1)
+        self._report(light1, is_on=True)
+        mgr.stop()
+        self._report(light1, is_on=False)
+        assert mgr._managing_things == {}
+        assert mgr._scene_brightness == {}
 
     @patch('door_open_scene.Z2MProxy')
     def test_stop_without_start(self, mock_z2m_class):
@@ -299,9 +299,7 @@ class TestDoorOpenSceneLightManager:
         cb_on_discovery(True, known_things)
 
         # Call stop without calling start first
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 1000
-            mgr.stop()  # Should not raise exception
+        mgr.stop()  # Should not raise exception
 
         # No lights should be turned off (none were managed)
         light1.turn_off.assert_not_called()
@@ -325,9 +323,7 @@ class TestDoorOpenSceneLightManager:
         cb_on_discovery(True, known_things)
 
         # Call start first time
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 1000
-            mgr.start()
+        mgr.start()
 
         assert mgr._is_running is True
         assert "Light1" in mgr._managing_things
@@ -341,9 +337,7 @@ class TestDoorOpenSceneLightManager:
         mock_z2m.broadcast_things.reset_mock()
 
         # Call start again without stop - should be a noop
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 2000
-            mgr.start()
+        mgr.start()
 
         # No lights should be turned on again (start was a noop)
         light1.turn_on.assert_not_called()
@@ -371,17 +365,13 @@ class TestDoorOpenSceneLightManager:
         cb_on_discovery(True, known_things)
 
         # Call start first time
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 1000
-            mgr.start()
+        mgr.start()
 
         assert mgr._is_running is True
         light1.turn_on.assert_called_once()
 
         # Call stop
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 2000
-            mgr.stop()
+        mgr.stop()
 
         assert mgr._is_running is False
 
@@ -389,9 +379,7 @@ class TestDoorOpenSceneLightManager:
         light1.turn_on.reset_mock()
 
         # Call start again - should work now
-        with patch('door_open_scene.time') as mock_time:
-            mock_time.time.return_value = 3000
-            mgr.start()
+        mgr.start()
 
         assert mgr._is_running is True
         light1.turn_on.assert_called_once()

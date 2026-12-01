@@ -539,7 +539,7 @@ ZmwContactmon logs an error and skips its sensors' chimes for its maximum, so th
 
 ## Door-Open Scene
 
-When the door contact sensor reports the door opening and it is dark outside (based on sun position at the configured lat/lon), the service turns on a set of configured Zigbee lights. The scene auto-expires after a configurable timeout. If another service or user manually controls a managed light while the scene is active, that light is released from management. Motion events at the door extend the scene timer.
+When the door contact sensor reports the door opening and it is dark outside (based on sun position at the configured lat/lon), the service turns on the configured lights that are off (lights already on are left alone). The scene auto-expires after a configurable timeout, and then turns off only the lights it turned on. If another service or user visibly changes one of them while the scene is active (turns it off, or changes its brightness), that light is released: the scene won't turn it off. Turning on a light that's already on can't be detected, so that light is still turned off. Motion events at the door extend the scene timer.
 
 ## Visitor notifications
 

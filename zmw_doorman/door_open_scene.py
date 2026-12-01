@@ -1,6 +1,5 @@
 from zzmw_lib.geo_helpers import is_sun_out
 import threading
-import time
 
 from zzmw_lib.z2m.z2mproxy import Z2MProxy
 from zzmw_lib.logs import build_logger
@@ -12,9 +11,9 @@ class DoorOpenSceneLightManager:
         self._wanted_things = cfg["door_open_scene_thing_to_manage"]
         self._known_things = {}
         self._managing_things = {}
+        # Brightness each managed light reported once the scene turned it on (missing until it reports being on)
+        self._scene_brightness = {}
         self._managing_things_lock = threading.Lock()
-        self._ignoring_updates_until = None
-        self._ignore_updates_secs = 3
         self._is_running = False
         self._z2m = Z2MProxy(cfg, mqtt_client, scheduler,
                              cb_on_z2m_network_discovery=self._on_z2m_network_discovery,
@@ -34,12 +33,22 @@ class DoorOpenSceneLightManager:
                 thing.on_any_change_from_mqtt = lambda t=thing: self._light_received_mqtt_update(t)
 
     def _light_received_mqtt_update(self, thing):
+        """ Any report from a light, even if nothing changed (eg periodic reports, the echo of our own commands). A
+        managed light is released only if someone visibly changed it: it's off, or its brightness isn't the one it had
+        once the scene turned it on. Someone turning on a light that's already on can't be told apart from a report, so
+        the scene still turns it off. """
         with self._managing_things_lock:
             if thing.name not in self._managing_things:
                 return
-            if self._ignoring_updates_until is not None and time.time() < self._ignoring_updates_until:
-                # When the light is turned on, we're going to get callbacks here. There is no way to distinguish
-                # an external update from an update triggered by an internal sync.
+            is_on = thing.is_light_on()
+            brightness = thing.get('brightness') if 'brightness' in thing.actions else None
+            if thing.name not in self._scene_brightness:
+                # Waiting for the light to report it's on: that's how the scene left it. A report saying it's off is
+                # from before our command (eg one already in flight)
+                if is_on:
+                    self._scene_brightness[thing.name] = brightness
+                return
+            if is_on and brightness == self._scene_brightness[thing.name]:
                 return
             del self._managing_things[thing.name]
         log.info("Thing %s is not managed anymore, something else started using it", thing.name)
@@ -48,30 +57,30 @@ class DoorOpenSceneLightManager:
         """ Starts the door-open scene: it will turn on all of the managed lights, until stop() is called. If other
         service starts making use of this light, it will stop being managed (we will ignore it during the stop()
         phase. Calling start() multiple times is a noop. """
-        if self._is_running:
-            return
-        self._is_running = True
-        for _, thing in self._known_things.items():
-            if thing.is_light_on():
-                log.info("Won't apply door-open scene to %s, something else is using this light", thing.name)
-                continue
-            thing.turn_on()
-            self._managing_things[thing.name] = thing
-        self._ignoring_updates_until = time.time() + self._ignore_updates_secs
-        self._z2m.broadcast_things(self._managing_things.keys())
+        with self._managing_things_lock:
+            if self._is_running:
+                return
+            self._is_running = True
+            self._scene_brightness = {}
+            for _, thing in self._known_things.items():
+                if thing.is_light_on():
+                    log.info("Won't apply door-open scene to %s, something else is using this light", thing.name)
+                    continue
+                thing.turn_on()
+                self._managing_things[thing.name] = thing
+            self._z2m.broadcast_things(self._managing_things.keys())
 
     def stop(self):
         """ Stop scene: all lights that are still managed will be shut down """
         log.info("Door-open scene expired, turn off lights")
         with self._managing_things_lock:
             self._is_running = False
-            # Ignore self-updates for a few secs
-            self._ignoring_updates_until = time.time() + self._ignore_updates_secs
             for _, thing in self._managing_things.items():
                 log.info("Door-open scene timeout, shutdown %s", thing.name)
                 thing.turn_off()
             self._z2m.broadcast_things(self._managing_things.keys())
             self._managing_things = {}
+            self._scene_brightness = {}
 
 class DoorOpenScene:
     def __init__(self, cfg, mqtt_client, scheduler):
