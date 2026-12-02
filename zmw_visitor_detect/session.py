@@ -37,6 +37,8 @@ MAX_LOGGED_FACES = 2000
 # A frame that fails to analyse is skipped; this many in a row means something is persistently broken
 MAX_CONSECUTIVE_FRAME_ERRORS = 20
 LOGGED_FRAME_ERRORS = 3
+# Width / height of person and face crops (notifications, UI)
+CROP_ASPECT = 4 / 3
 
 
 def _save(img, path, max_h=None):
@@ -45,13 +47,24 @@ def _save(img, path, max_h=None):
     cv2.imwrite(path, img, [cv2.IMWRITE_JPEG_QUALITY, 85])
 
 
+def _crop_wide(frame, box):
+    """Crops box, widened to CROP_ASPECT (moved sideways to stay in the frame): chat apps zoom into tall images,
+    cutting the top off, which is where the face is. Boxes already wider than that are kept."""
+    h, w = frame.shape[:2]
+    x1, y1, x2, y2 = clip_box(box, w, h)
+    want = min(w, (y2 - y1) * CROP_ASPECT)
+    if x2 - x1 < want:
+        x1 = min(max(0, (x1 + x2 - want) / 2), w - want)
+        x2 = x1 + want
+    b = clip_box([x1, y1, x2, y2], w, h)
+    return frame[b[1]:b[3], b[0]:b[2]].copy()
+
+
 def _context(frame, box):
     """A crop around a face, big enough to recognise the person (the 112px aligned face often is not)."""
-    h, w = frame.shape[:2]
     x1, y1, x2, y2 = box
     cx, cy, s = (x1 + x2) / 2, (y1 + y2) / 2, max(x2 - x1, y2 - y1) * 2.5
-    b = clip_box([cx - s / 2, cy - s / 2.5, cx + s / 2, cy + s * 0.6], w, h)
-    return frame[b[1]:b[3], b[0]:b[2]].copy()
+    return _crop_wide(frame, [cx - s / 2, cy - s / 2.5, cx + s / 2, cy + s * 0.6])
 
 
 class Track:
@@ -307,9 +320,8 @@ class Session:
             return
         self._person_emitted = True
         best = max(persons, key=lambda p: p['conf'])
-        b = best['box']
         rel = self._rel('person.jpg')
-        person = frame[b[1]:b[3], b[0]:b[2]]
+        person = _crop_wide(frame, best['box'])
         _save(person, self._abs(rel), 360)
         self.log['person_crop'] = rel
         notify = self._notification_img('person', encode_jpg(person)) if self._notification_imgs else None
