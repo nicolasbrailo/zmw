@@ -71,6 +71,14 @@ first. If the phone joined first, the door already chimed: nothing else is playe
 welcomed when their phone joins ("Welcome back, <user>", over ZmwSpeakerAnnounce's TTS; skipped while chimes are
 skipped). Each phone is matched to one door opening, and each door opening to one phone.
 
+It also keeps the signals to later tell who is coming or going: which users' phones are on the network and since when,
+when the doorbell camera last saw a person (ZmwVisitorDetect), and when it last saw each identified person (known
+visitors, and `unknown` faces). Camera sightings are forgotten after 10 minutes. On every door opening the signals are
+logged ("Door opened, presence signals: ..."), and kept in that door opening's row of the history (the UI shows them,
+with links to the ZmwVisitorDetect sessions). Phones not
+on the network may still be home: ZmwUnifiClientmon only announces changes, so after a restart a user already home is
+unknown until their phone leaves and joins again. Sessions from clips injected for testing are ignored.
+
 ## Door-Open Scene
 
 When the door contact sensor reports the door opening and it is dark outside (based on sun position at the configured lat/lon), the service turns on the configured lights that are off (lights already on are left alone). The scene auto-expires after a configurable timeout, and then turns off only the lights it turned on. If another service or user visibly changes one of them while the scene is active (turns it off, or changes its brightness), that light is released: the scene won't turn it off. Turning on a light that's already on can't be detected, so that light is still turned off. Motion events at the door extend the scene timer.

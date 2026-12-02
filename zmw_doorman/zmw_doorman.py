@@ -248,6 +248,7 @@ class ZmwDoorman(ZmwMqttService):
             case 'ZmwVisitorDetect':
                 if isinstance(msg, dict) and msg.get("cam_alias") == self._cfg["doorbell_cam_alias"]:
                     self._visitor_notifier.on_visitor_event(subtopic, msg)
+                    self._door_presence.on_visitor_event(subtopic, msg)
             case _:
                 log.error("Received unexpected message from service %s/%s: %s", svc_name, subtopic, msg)
 
@@ -256,9 +257,8 @@ class ZmwDoorman(ZmwMqttService):
             if msg["entering_non_normal"] == True:
                 self._door_chimes.play_door_open()
                 self._door_open_scene.maybe_start()
-                self._door_stats.record_door_open()
+                self._door_stats.record_door_open(self._door_presence.on_door_open())
                 self.publish_own_svc_message("on_door_opened", {})
-                self._door_presence.on_door_open()
             else:
                 self._door_stats.record_door_close()
                 self.publish_own_svc_message("on_door_closed", {})

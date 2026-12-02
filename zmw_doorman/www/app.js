@@ -80,10 +80,34 @@ class DoorMan extends React.Component {
     });
   }
 
+  visitorSessionLink(sessionId, text) {
+    if (!sessionId) return text;
+    return <a href="#" onClick={(ev) => { ev.preventDefault(); this.openVisitorSession(sessionId); }}>{text}</a>;
+  }
+
+  // Presence signals when the door opened: phones on the network, people seen and identified by the camera before it
+  renderPresence(p) {
+    const phones = p.phones_home.map(ph => `${ph.user} (joined ${ph.joined_secs_ago}s before)`).join(', ') || 'none';
+    const person = p.person_seen ?
+      this.visitorSessionLink(p.person_seen.session_id,
+                              `${p.person_seen.secs_ago}s before (${p.person_seen.day_night})`) :
+      'not seen';
+    const faces = p.people_identified.map((f, i) => (
+      <span key={i}>{i > 0 && ', '}{this.visitorSessionLink(f.session_id, `${f.name || f.who} ${f.secs_ago}s before`)}</span>
+    ));
+    return (
+      <span>
+        Phones home: {phones}. Person: {person}. Faces: {faces.length ? faces : 'none'}.
+      </span>
+    );
+  }
+
   renderHistoryDetail(e) {
     if (e.event_type === 'visitor') {
-      if (!e.session_id) return e.msg;
-      return <a href="#" onClick={(ev) => { ev.preventDefault(); this.openVisitorSession(e.session_id); }}>{e.msg}</a>;
+      return this.visitorSessionLink(e.session_id, e.msg);
+    }
+    if (e.event_type === 'door_open') {
+      return e.presence ? this.renderPresence(e.presence) : '-';
     }
     return e.snap || '-';
   }
@@ -158,7 +182,7 @@ class DoorMan extends React.Component {
     return (
       <table>
         <thead>
-          <tr><th>Type</th><th>Time</th><th>Duration</th><th>Snap / visitor</th></tr>
+          <tr><th>Type</th><th>Time</th><th>Duration</th><th>Details</th></tr>
         </thead>
         <tbody>
           {history.map((e, i) => (
