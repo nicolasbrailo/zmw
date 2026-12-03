@@ -47,28 +47,15 @@ Scheduled home automation service. Runs calendar-based cron jobs for lights, not
 
 #### `get_stats`
 
-light check history, vacation mode, battery info. Response on get_stats_reply
+light check history, vacation mode, battery info
 
 _No parameters._
 
-### Announcements
+Reply on `get_stats_reply`: Service stats
 
-#### `get_stats_reply`
-
-Service stats
-
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `light_check_history` | light check events |
 | `vacations_mode` | bool, vacation mode enabled |
 | `scheduled_jobs` | List of scheduled jobs and their config |
 | `battery_things` | List of devices and their battery levels |
-
-#### `get_mqtt_description_reply`
-
-Service description
-
-| Param | Description |
-|-------|-------------|
-| `commands` | {} |
-| `announcements` | {} |

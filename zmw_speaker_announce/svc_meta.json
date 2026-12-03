@@ -1,0 +1,89 @@
+{
+  "description": "Text-to-speech announcements. Say a message out loud on speakers. Useful for calling people or announcing things. Plays on all Sonos speakers and audio-capable homeboards, or on the ones requested",
+  "reads_mqtt_topic": [
+    "zmw_sms",
+    "zmw_homeboard"
+  ],
+  "writes_mqtt_topic": [
+    "zmw_text_to_speech",
+    "zmw_sms",
+    "zmw_homeboard"
+  ],
+  "commands": {
+    "ls": {
+      "description": "List speakers (Sonos and homeboards that can play audio)",
+      "params": {},
+      "reply": {
+        "description": "List of speaker names: Sonos speakers, then homeboard ids",
+        "payload": [
+          "speaker_name_1",
+          "speaker_name_2"
+        ]
+      },
+      "assistant_ignore": true
+    },
+    "tts": {
+      "description": "Say a message out loud on speakers (text-to-speech). Use for announcements and notifications.",
+      "params": {
+        "msg": {
+          "description": "Text to announce"
+        },
+        "lang?": {
+          "description": "Language code"
+        },
+        "vol?": {
+          "description": "Volume 0-100"
+        },
+        "fuzzy?": {
+          "description": "Paraphrase text using voice personality before synthesis (default: true)"
+        },
+        "speakers?": {
+          "description": "List of speaker names, Sonos or homeboard (see ls). Default: all speakers"
+        }
+      },
+      "reply": {
+        "description": "Published when a TTS announcement completes. Contains generated asset paths",
+        "payload": {
+          "local_path": "Filename generated TTS audio",
+          "uri": "Public URL where TTS audio is served"
+        }
+      }
+    },
+    "announcement_history": {
+      "description": "Get service history",
+      "params": {},
+      "reply": {
+        "description": "Announcement history",
+        "payload": [
+          {
+            "timestamp": "ISO timestamp",
+            "source": "Who requested it: mqtt, http, sms_user or sms_bot",
+            "phrase?": "Text",
+            "lang": "Requested language or voice",
+            "voice": "Voice used (ZMW TTS voice_id, or google_tts:<lang>); null if not TTS",
+            "volume": "Volume",
+            "uri": "Asset URI"
+          }
+        ]
+      }
+    }
+  },
+  "announcements": {
+    "announcement_in_progress": {
+      "description": "Published when a spoken (TTS) announcement starts playing on the speakers. Lets other services mirror the announced text, on the same speakers",
+      "payload": {
+        "msg": "The text being announced",
+        "speakers": "Requested speaker names, Sonos or homeboard (null: all speakers)"
+      }
+    },
+    "currently_playing": {
+      "description": "Published whenever the speakers are asked to play a sound (TTS, user recording or asset)",
+      "payload": {
+        "uri": "URL of the audio being played",
+        "volume": "Requested volume 0-100 (null: speaker default)",
+        "speakers": "List of target speaker names, Sonos or homeboard (null: all speakers)",
+        "msg?": "Original text of the TTS request; absent for recordings and assets"
+      }
+    }
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "description": "Check if your room is hot or cold: sensor monitoring and history. Supports Zigbee, Shelly, and outside weather. Exposes current values and timeseries for temperature, humidity, power, battery, etc.",
+  "reads_mqtt_topic": [
+    "zigbee2mqtt",
+    "zmw_shelly_plug",
+    "zmw_homeboard",
+    "zmw_meteo_relay"
+  ],
+  "writes_mqtt_topic": [
+    "zigbee2mqtt"
+  ],
+  "assistant_context": [
+    "runtime.sensor_metrics"
+  ],
+  "commands": {
+    "get_sensor_values": {
+      "description": "Read values for one specific sensor by name",
+      "params": {
+        "name": {
+          "description": "Sensor (eg 'Living_Room', 'Weather')",
+          "values": "runtime.sensor_names"
+        }
+      },
+      "reply": {
+        "description": "Dict of metric name to current value",
+        "payload": {
+          "<metric>": "<value>"
+        }
+      }
+    },
+    "get_all_sensor_values": {
+      "description": "Read a metric (temperature, humidity) across all online sensors",
+      "params": {
+        "metric": {
+          "description": "Metric (eg 'temperature', 'humidity'...)",
+          "values": "runtime.metrics"
+        }
+      },
+      "reply": {
+        "description": "Dict of sensor name to metric value",
+        "payload": {
+          "<sensor_name>": "<value>"
+        }
+      }
+    },
+    "get_known_sensors": {
+      "description": "List sensors",
+      "params": {},
+      "reply": {
+        "description": "List of sensor name strings",
+        "payload": [
+          "<sensor_name>"
+        ]
+      },
+      "assistant_ignore": true
+    },
+    "get_known_metrics": {
+      "description": "List all known metrics in all sensors",
+      "params": {},
+      "reply": {
+        "description": "List of metric name strings",
+        "payload": [
+          "<metric_name>"
+        ]
+      },
+      "assistant_ignore": true
+    },
+    "get_sensors_measuring": {
+      "description": "List sensors measuring this metric",
+      "params": {
+        "metric": {
+          "description": "Metric name",
+          "values": "runtime.metrics"
+        }
+      },
+      "reply": {
+        "description": "List of sensor name strings",
+        "payload": [
+          "<sensor_name>"
+        ]
+      },
+      "assistant_ignore": true
+    }
+  },
+  "announcements": {}
+}

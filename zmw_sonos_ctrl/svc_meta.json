@@ -1,0 +1,112 @@
+{
+  "description": "Manage Sonos speakers. Discover network, create groups, control group (redirect Spotify to Sonos, playback: volume, track skip, play/pause). Commands apply to active group.",
+  "reads_mqtt_topic": [
+    "zmw_spotify"
+  ],
+  "writes_mqtt_topic": [
+    "zmw_spotify"
+  ],
+  "commands": {
+    "prev_track": {
+      "description": "Prev track",
+      "params": {}
+    },
+    "next_track": {
+      "description": "Next track",
+      "params": {}
+    },
+    "volume_up": {
+      "description": "raise volume",
+      "params": {
+        "vol?": {
+          "description": "Step percentage, default 5"
+        }
+      }
+    },
+    "volume_down": {
+      "description": "lower volume",
+      "params": {
+        "vol?": {
+          "description": "Step percentage, default 5"
+        }
+      }
+    },
+    "spotify_hijack": {
+      "description": "Move Spotify playback to set of Sonos speakers",
+      "params": {
+        "<speaker_name>": {
+          "description": "Speaker to play on, as a key; its value is {\"vol?\": level 0-100}",
+          "values": "runtime.speaker_names"
+        }
+      }
+    },
+    "spotify_hijack_or_toggle_play": {
+      "description": "If playing, pause. If paused, resume. Otherwise, start a new Spotify hijack",
+      "params": {
+        "<speaker_name>": {
+          "description": "Speaker to play on, as a key; its value is {\"vol?\": level 0-100}",
+          "values": "runtime.speaker_names"
+        }
+      }
+    },
+    "pause": {
+      "description": "Pause playback on a set of speakers (and on any speaker grouped with them), if playing",
+      "params": {
+        "speakers": {
+          "description": "List of speaker names"
+        }
+      }
+    },
+    "stop_all": {
+      "description": "Stop playback, destroy groups",
+      "params": {}
+    },
+    "get_runtime_state": {
+      "description": "Get Sonos network state",
+      "params": {},
+      "reply": {
+        "description": "Network state",
+        "payload": {
+          "speakers": "List of speaker state",
+          "groups": "Map of coordinator name to member",
+          "zones": "List of zone names",
+          "age_secs": "Age of this state; if over 30, a refresh is running"
+        }
+      },
+      "assistant_ignore": true
+    },
+    "ls_speakers": {
+      "description": "List of speaker names",
+      "params": {},
+      "reply": {
+        "description": "speaker list",
+        "payload": [
+          "names"
+        ]
+      },
+      "assistant_ignore": true
+    },
+    "get_sonos_play_uris": {
+      "description": "URIs playing on each speaker",
+      "params": {},
+      "reply": {
+        "description": "Currently playing",
+        "payload": {
+          "<speaker_name>": "URI"
+        }
+      }
+    },
+    "get_spotify_context": {
+      "description": "Get Spotify context/state",
+      "params": {},
+      "reply": {
+        "description": "Spotify info with context URI and current track",
+        "payload": {
+          "media_info": "dict",
+          "error?": "Set if Spotify state is unavailable"
+        }
+      }
+    }
+  },
+  "announcements": {}
+}

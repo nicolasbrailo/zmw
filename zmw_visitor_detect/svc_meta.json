@@ -1,0 +1,104 @@
+{
+  "description": "Visitor detection: people at the doorbell, face identification, discovery of frequent visitors. One event per person per camera session.",
+  "reads_mqtt_topic": [
+    "zmw_reolink_cams"
+  ],
+  "writes_mqtt_topic": [
+    "zmw_reolink_cams"
+  ],
+  "commands": {
+    "inject_clip": {
+      "description": "Test the pipeline end to end: play a recorded clip as if it were the camera's live stream. It's a real session: it fires events and feeds the identity store",
+      "params": {
+        "cam_alias": {
+          "description": "Camera to impersonate"
+        },
+        "path": {
+          "description": "Absolute path to a clip on the server"
+        }
+      },
+      "reply": {
+        "description": "Response to inject_clip",
+        "payload": {
+          "session_id": "Session started, or null",
+          "error": "Why it wasn't started, or null"
+        }
+      }
+    }
+  },
+  "announcements": {
+    "on_person_detected": {
+      "description": "First person seen in a session (from the person detector, or from a face if that came first). Once per session: faceless people can't be told apart",
+      "payload": {
+        "event": "on_person_detected",
+        "cam_alias": "Camera",
+        "session_id": "Session id",
+        "trigger": "motion, ring or injected (a test clip, see inject_clip)",
+        "timestamp": "float epoch",
+        "t": "Seconds into the session",
+        "day_night": "day or night",
+        "via": "person_detector or face",
+        "conf": "Person confidence (null if via face)",
+        "person_count": "People in that frame",
+        "crop_path": "Person crop (local path)",
+        "notify_img_path": "Large person crop (or face, if via face) in notification_img_dir, for notifications; null if not configured"
+      }
+    },
+    "on_face_detected": {
+      "description": "A face good enough to identify, of someone not known (yet). Once per person per session",
+      "payload": {
+        "event": "on_face_detected",
+        "cam_alias": "Camera",
+        "session_id": "Session id",
+        "trigger": "motion, ring or injected",
+        "timestamp": "float epoch",
+        "t": "Seconds into the session",
+        "day_night": "day",
+        "track_id": "Face track in the session",
+        "gated_faces": "Faces used",
+        "closest": "Closest known visitor id or null",
+        "closest_sim": "Its similarity",
+        "face_crop_path": "Aligned 112px face",
+        "context_crop_path": "Crop around the face",
+        "notify_img_path": "Large crop around the face in notification_img_dir, or null"
+      }
+    },
+    "on_face_identified": {
+      "description": "A known visitor's face. Once per visitor per session",
+      "payload": {
+        "event": "on_face_identified",
+        "cam_alias": "Camera",
+        "session_id": "Session id",
+        "trigger": "motion, ring or injected",
+        "timestamp": "float epoch",
+        "t": "Seconds into the session",
+        "day_night": "day",
+        "visitor_id": "Stable id, eg visitor_3",
+        "name": "Display name (set in the UI; Visitor N until named)",
+        "sim": "Similarity",
+        "upgraded": "True if first reported as on_face_detected",
+        "track_id": "Face track in the session",
+        "gated_faces": "Faces used",
+        "face_crop_path": "Aligned 112px face",
+        "context_crop_path": "Crop around the face",
+        "notify_img_path": "Large crop around the face in notification_img_dir, or null"
+      }
+    },
+    "on_new_frequent_visitor": {
+      "description": "Discovery promoted a recurring unknown face to a visitor (after a session ends)",
+      "payload": {
+        "event": "on_new_frequent_visitor",
+        "cam_alias": "Camera",
+        "session_id": "Session id",
+        "trigger": "motion, ring or injected",
+        "timestamp": "float epoch",
+        "visitor_id": "Stable id, eg visitor_3",
+        "name": "Display name",
+        "visits": "Visits seen in",
+        "days": "Days seen on",
+        "face_crop_paths": "A few crops of this visitor",
+        "notify_img_path": "One of them, copied to notification_img_dir, or null"
+      }
+    }
+  }
+}

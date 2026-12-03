@@ -196,9 +196,13 @@ Send text
 
 #### `get_history`
 
-Sent SMS history. Response on get_history_reply
+Sent SMS history
 
 _No parameters._
+
+Reply on `get_history_reply`: Sent SMS, latest last
+
+Payload: `[{'time': 'ISO timestamp', 'type': 'text|photo', 'msg_source': 'Sender', 'msg_reason': 'Reason', 'backend': 'Where it was routed', 'sent': "False if the backend didn't send it (eg rate limited)", 'msg': 'Text or caption', 'path?': 'Photo'}]`
 
 ### Announcements
 
@@ -206,7 +210,7 @@ _No parameters._
 
 User invoked <cmd> over SMS
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `cmd` | Command name |
 | `cmd_args` | User args |
@@ -218,7 +222,7 @@ User invoked <cmd> over SMS
 
 Voice message received over SMS (max 60s)
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `path` | Original audio file path |
 | `wav_path` | Transcoded WAV path (null if failed) |
@@ -228,9 +232,3 @@ Voice message received over SMS (max 60s)
 | `duration` | Duration (seconds) |
 | `original_mime_type` | original audio MIME |
 | `msg_id` | Id of this SMS, to answer it with in_reply_to |
-
-#### `get_history_reply`
-
-Sent SMS, latest last
-
-Payload: `[{'time': 'ISO timestamp', 'type': 'text|photo', 'msg_source': 'Sender', 'msg_reason': 'Reason', 'backend': 'Where it was routed', 'sent': "False if the backend didn't send it (eg rate limited)", 'msg': 'Text or caption', 'path?': 'Photo'}]`

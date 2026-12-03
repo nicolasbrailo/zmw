@@ -64,54 +64,36 @@ If a mismatch is detected, the service corrects it automatically. A 1-second bac
 
 #### `feed_now`
 
-Dispense food. Response on feed_now_reply
+Dispense food
 
 | Param | Description |
 |-------|-------------|
 | `source?` | What triggered request |
 | `serving_size?` | Number of portions |
 
-#### `get_history`
+Reply on `feed_now_reply`: Result of feed_now
 
-Feeding history. Did the cat eat today? Response on get_history_reply
-
-_No parameters._
-
-#### `get_schedule`
-
-Current feeding schedule. Response on get_schedule_reply
-
-_No parameters._
-
-#### `get_mqtt_description`
-
-Service description
-
-_No parameters._
-
-### Announcements
-
-#### `feed_now_reply`
-
-Result of feed_now
-
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `status` | ok|error |
 | `error` | (on failure) description |
 
-#### `get_history_reply`
+#### `get_history`
 
-Dispensing list
+Feeding history. Did the cat eat today?
+
+_No parameters._
+
+Reply on `get_history_reply`: Dispensing list
 
 Payload: `[{'dispense_event_id?': 'int', 'time_requested': 'ISO timestamp', 'source': 'schedule|SMS|WWW|...', 'portions_dispensed?': 'int', 'weight_dispensed?': 'int', 'unit_acknowledged': 'bool', 'error?': 'string'}]`
 
-#### `get_schedule_reply`
+#### `get_schedule`
 
-Feeding schedule
+Current feeding schedule
+
+_No parameters._
+
+Reply on `get_schedule_reply`: Feeding schedule
 
 Payload: `[{'days': 'everyday|workdays|weekend|mon|mon,tue|...', 'hour': '0-23', 'minute': '0-59', 'serving_size': 'int'}]`
-
-#### `get_mqtt_description_reply`
-
-Service description

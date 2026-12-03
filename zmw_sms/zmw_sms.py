@@ -68,63 +68,6 @@ class ZmwSms(ZmwMqttService):
     def get_service_alerts(self):
         return [alert for backend in self._backends.values() for alert in backend.get_alerts()]
 
-    def get_mqtt_description(self):
-        return {
-            "description": "Sends SMS for other services, over Telegram, WhatsApp and Delta Chat, picking the backend from each "
-                           "SMS's source and reason. Relays SMS commands and voice messages users send.",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Empty: bridges its own topic to the Telegram, WhatsApp and Delta Chat APIs; other services push to it.
-            "reads_mqtt_topic": [],
-            "writes_mqtt_topic": [],
-            "commands": {
-                "register_command": {
-                    "description": "Register an SMS command in every backend that supports commands, relayed over "
-                                   "on_command/<cmd> when invoked",
-                    "params": {"cmd": "Command name (without /)", "descr": "Description"}
-                },
-                "send_photo": {
-                    "description": "Send photo",
-                    "params": {"path": "Local file path to the image", "msg?": "Caption",
-                               "msg_source": "Service sending this message (eg zmw_doorman)",
-                               "msg_reason": "Why it's sent (eg doorbell); picks the backend, with msg_source",
-                               "in_reply_to?": "msg_id of the SMS this answers: goes back to its backend, not routed"}
-                },
-                "send_text": {
-                    "description": "Send text",
-                    "params": {"msg": "Text",
-                               "msg_source": "Service sending this message (eg zmw_doorman)",
-                               "msg_reason": "Why it's sent (eg doorbell); picks the backend, with msg_source",
-                               "in_reply_to?": "msg_id of the SMS this answers: goes back to its backend, not routed"}
-                },
-                "get_history": {
-                    "description": "Sent SMS history. Response on get_history_reply",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "on_command/<cmd>": {
-                    "description": "User invoked <cmd> over SMS",
-                    "payload": {"cmd": "Command name", "cmd_args": "User args", "from": "Sender", "chat": "Chat info",
-                                "msg_id": "Id of this SMS, to answer it with in_reply_to"}
-                },
-                "on_voice": {
-                    "description": "Voice message received over SMS (max 60s)",
-                    "payload": {"path": "Original audio file path", "wav_path": "Transcoded WAV path (null if failed)",
-                                "from_id": "Sender ID", "from_name": "Sender name", "chat_id": "Chat ID",
-                                "duration": "Duration (seconds)", "original_mime_type": "original audio MIME",
-                                "msg_id": "Id of this SMS, to answer it with in_reply_to"}
-                },
-                "get_history_reply": {
-                    "description": "Sent SMS, latest last",
-                    "payload": [{"time": "ISO timestamp", "type": "text|photo", "msg_source": "Sender",
-                                 "msg_reason": "Reason", "backend": "Where it was routed",
-                                 "sent": "False if the backend didn't send it (eg rate limited)",
-                                 "msg": "Text or caption", "path?": "Photo"}]
-                },
-            }
-        }
-
     def _get_senders(self):
         """ Seen senders, with where each of their reasons is routed now """
         senders = self._seen_senders.get()
@@ -212,8 +155,6 @@ class ZmwSms(ZmwMqttService):
                 self._send(subtopic, payload)
             case "get_history":
                 self.publish_own_svc_message("get_history_reply", list(self._sent))
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply", self.get_mqtt_description())
             case _:
                 log.error("Ignoring unknown message '%s'", subtopic)
 

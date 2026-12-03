@@ -31,21 +31,23 @@ Monitors a list of Shelly smart plugs over their local HTTP API and periodically
 
 #### `ls_devs`
 
-List of devices. Response on ls_devs_reply
+List of devices
 
 _No parameters._
+
+Reply on `ls_devs_reply`: List of devices
+
+Payload: `['device_name_1', 'device_name_2']`
 
 #### `all_stats`
 
-Last stats for all devices. Response on all_stats_reply
+Last stats for all devices
 
 _No parameters._
 
-#### `get_mqtt_description`
+Reply on `all_stats_reply`: Map of device name to stats object
 
-Service description
-
-_No parameters._
+See `<device_name>/stats`
 
 ### Announcements
 
@@ -53,7 +55,7 @@ _No parameters._
 
 Periodically published stats for each online Shelly plug with a known name
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `device_name` | Name |
 | `powered_on` | Switch is on |
@@ -67,24 +69,3 @@ Periodically published stats for each online Shelly plug with a known name
 | `device_uptime` | Device uptime in seconds |
 | `device_ip` | Device WiFi IP address |
 | `online` | Whether the device is reachable |
-
-#### `ls_devs_reply`
-
-List of devices
-
-Payload: `['device_name_1', 'device_name_2']`
-
-#### `all_stats_reply`
-
-Map of device name to stats object
-
-See `<device_name>/stats`
-
-#### `get_mqtt_description_reply`
-
-Service description
-
-| Param | Description |
-|-------|-------------|
-| `commands` | {} |
-| `announcements` | {} |

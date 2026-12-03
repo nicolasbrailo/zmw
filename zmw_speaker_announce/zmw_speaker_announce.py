@@ -466,82 +466,6 @@ class ZmwSpeakerAnnounce(ZmwMqttService):
             shutil.copy2(mp3_path, dest)
         return fname, result
 
-    def get_mqtt_description(self):
-        return {
-            "description": "Text-to-speech announcements. Say a message out loud on speakers. Useful for calling people or announcing things. Plays on all Sonos speakers and audio-capable homeboards, or on the ones requested",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Reads: /shout commands, and which homeboards can play audio. (ZmwTextToSpeech is request/reply
-            # only, so not a read.)
-            "reads_mqtt_topic": ["zmw_sms", "zmw_homeboard"],
-            # Writes: synthesis requests, registering the /shout commands, and announce_audio to homeboards.
-            "writes_mqtt_topic": ["zmw_text_to_speech", "zmw_sms", "zmw_homeboard"],
-            "llm_skip_commands": ["ls"],
-            "commands": {
-                "ls": {
-                    "description": "List speakers (Sonos and homeboards that can play audio). Response on ls_reply",
-                    "params": {}
-                },
-                "tts": {
-                    "description": "Say a message out loud on speakers (text-to-speech). Use for announcements and notifications.",
-                    "params": {
-                        "msg": "Text to announce",
-                        "lang?": "Language code",
-                        "vol?": "Volume 0-100",
-                        "fuzzy?": "Paraphrase text using voice personality before synthesis (default: true)",
-                        "speakers?": "List of speaker names, Sonos or homeboard (see ls). Default: all speakers",
-                    }
-                },
-                "announcement_history": {
-                    "description": "Get service history. Response on announcement_history_reply",
-                    "params": {}
-                },
-                "get_mqtt_description": {
-                    "description": "Service definition",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "ls_reply": {
-                    "description": "List of speaker names: Sonos speakers, then homeboard ids",
-                    "payload": ["speaker_name_1", "speaker_name_2"]
-                },
-                "tts_reply": {
-                    "description": "Published when a TTS announcement completes. Contains generated asset paths",
-                    "payload": {
-                        "local_path": "Filename generated TTS audio",
-                        "uri": "Public URL where TTS audio is served"
-                    }
-                },
-                "announcement_in_progress": {
-                    "description": "Published when a spoken (TTS) announcement starts playing on the speakers. Lets other services mirror the announced text, on the same speakers",
-                    "payload": {"msg": "The text being announced",
-                                "speakers": "Requested speaker names, Sonos or homeboard (null: all speakers)"}
-                },
-                "currently_playing": {
-                    "description": "Published whenever the speakers are asked to play a sound (TTS, user recording or asset)",
-                    "payload": {
-                        "uri": "URL of the audio being played",
-                        "volume": "Requested volume 0-100 (null: speaker default)",
-                        "speakers": "List of target speaker names, Sonos or homeboard (null: all speakers)",
-                        "msg?": "Original text of the TTS request; absent for recordings and assets",
-                    }
-                },
-                "announcement_history_reply": {
-                    "description": "Announcement history",
-                    "payload": [{"timestamp": "ISO timestamp",
-                                 "source": "Who requested it: mqtt, http, sms_user or sms_bot",
-                                 "phrase?": "Text", "lang": "Requested language or voice",
-                                 "voice": "Voice used (ZMW TTS voice_id, or google_tts:<lang>); null if not TTS",
-                                 "volume": "Volume", "uri": "Asset URI"}]
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service description",
-                    "payload": "(this object)"
-                },
-            }
-        }
-
     def _www_announce_tts(self):
         """Web endpoint for TTS announcements."""
         lang = request.args.get('lang', self._cfg['tts_default_lang'])
@@ -599,9 +523,6 @@ class ZmwSpeakerAnnounce(ZmwMqttService):
             case "announcement_history":
                 self.publish_own_svc_message("announcement_history_reply",
                     list(self._announcement_history))
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply",
-                    self.get_mqtt_description())
             case "announcement_in_progress" | "currently_playing":
                 # Echo of our own broadcasts (published for other services to
                 # mirror). Ignore them.

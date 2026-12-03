@@ -1,0 +1,65 @@
+{
+  "description": "Manages cat food dispenser. Handle alerts, schedule, ad-hoc feeding",
+  "reads_mqtt_topic": [
+    "zigbee2mqtt",
+    "zmw_sms"
+  ],
+  "writes_mqtt_topic": [
+    "zigbee2mqtt",
+    "zmw_sms"
+  ],
+  "commands": {
+    "feed_now": {
+      "description": "Dispense food",
+      "params": {
+        "source?": {
+          "description": "What triggered request"
+        },
+        "serving_size?": {
+          "description": "Number of portions"
+        }
+      },
+      "reply": {
+        "description": "Result of feed_now",
+        "payload": {
+          "status": "ok|error",
+          "error": "(on failure) description"
+        }
+      }
+    },
+    "get_history": {
+      "description": "Feeding history. Did the cat eat today?",
+      "params": {},
+      "reply": {
+        "description": "Dispensing list",
+        "payload": [
+          {
+            "dispense_event_id?": "int",
+            "time_requested": "ISO timestamp",
+            "source": "schedule|SMS|WWW|...",
+            "portions_dispensed?": "int",
+            "weight_dispensed?": "int",
+            "unit_acknowledged": "bool",
+            "error?": "string"
+          }
+        ]
+      }
+    },
+    "get_schedule": {
+      "description": "Current feeding schedule",
+      "params": {},
+      "reply": {
+        "description": "Feeding schedule",
+        "payload": [
+          {
+            "days": "everyday|workdays|weekend|mon|mon,tue|...",
+            "hour": "0-23",
+            "minute": "0-59",
+            "serving_size": "int"
+          }
+        ]
+      }
+    }
+  },
+  "announcements": {}
+}

@@ -59,59 +59,6 @@ class ZmwSpeechToText(ZmwMqttService):
         www.serve_url('/history', self._http_history)
         www.serve_url('/audio', self._http_audio)
 
-    def get_mqtt_description(self):
-        return {
-            "description": "Speech-to-text and translation service. Receives audio from SMS voice notes, HTTP, or MQTT. Publishes English translated text.",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Reads voice notes to transcribe; publishes the result on its own topic only.
-            "reads_mqtt_topic": ["zmw_sms"],
-            "writes_mqtt_topic": [],
-            "commands": {
-                "transcribe": {
-                    "description": "Transcribe audio. Answered with a transcription, or transcription_failed",
-                    "params": {"wav_path?": "(preferred) Local path to WAV", "path?": "(fallback) Local path to audio",
-                               "source?": "Who asked (eg homeboard/kitchen), echoed back and shown in the "
-                                          "history; default mqtt",
-                               "req_id?": "The requester's own id for this request (string or int), echoed back"}
-                },
-                "get_history": {
-                    "description": "Service history. Response on get_history_reply",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "transcription": {
-                    "description": "A transcription completed",
-                    "payload": {"source": "http|sms|mqtt, or the request's source", "req_id": "The request's "
-                                "req_id, or null", "file?": "Path to file", "text": "Result; empty if nothing was understood",
-                                "confidence": {"language": "Detected lang (null: Canary doesn't report it)",
-                                "language_prob": "Lang confidence (null)", "avg_log_prob": "Transcription confidence (null)",
-                                "no_speech_prob": "Probability of no speech (null)"},
-                                "audio_s": "Length of the audio, in seconds",
-                                "transcribe_s": "Time it took to transcribe it (decoding included), in seconds"}
-                },
-                "transcription_failed": {
-                    "description": "A transcribe request (or an SMS voice note, or an HTTP upload) couldn't be "
-                                   "transcribed: path not allowed, no such file, or the audio couldn't be decoded. "
-                                   "Not for audio with nothing understood: that's a transcription with empty text",
-                    "payload": {"source": "As in transcription", "req_id": "As in transcription",
-                                "file": "Path to file, or null if the request had none", "error": "Why"}
-                },
-                "get_history_reply": {
-                    "description": "Transcription history, failures included (those have error instead of text)",
-                    "payload": [{"source": "Who asked", "req_id": "The request's req_id, or null", "file": "Path",
-                                 "text": "Result", "confidence": "Confidence metrics",
-                                 "audio_s": "Audio length (s)", "transcribe_s": "Transcription time (s)",
-                                 "error?": "Why it failed"}]
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service description",
-                    "payload": {"commands": {}, "announcements": {}}
-                },
-            }
-        }
-
     def _http_transcribe(self):
         audio_bytes = request.get_data()
         if not audio_bytes:
@@ -219,9 +166,6 @@ class ZmwSpeechToText(ZmwMqttService):
             case "get_history":
                 self.publish_own_svc_message("get_history_reply",
                     list(self._history))
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply",
-                    self.get_mqtt_description())
             case "transcription" | "transcription_failed":
                 # Ignore self-echo of announcements
                 pass

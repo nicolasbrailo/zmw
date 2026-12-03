@@ -31,61 +31,6 @@ class ZmwShellyPlug(ZmwMqttService):
         www.serve_url('/all_stats', lambda: {d.get_name() or d.get_host(): d.get_stats_bg() for d in self._devices})
         self._bcast()
 
-    def get_mqtt_description(self):
-        return {
-            "description": "Monitors Shelly smart plugs, broadcast on MQTT power/energy stats.",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Empty: talks to Shelly plugs over HTTP and only publishes to its own topic.
-            "reads_mqtt_topic": [],
-            "writes_mqtt_topic": [],
-            "commands": {
-                "ls_devs": {
-                    "description": "List of devices. Response on ls_devs_reply",
-                    "params": {}
-                },
-                "all_stats": {
-                    "description": "Last stats for all devices. Response on all_stats_reply",
-                    "params": {}
-                },
-                "get_mqtt_description": {
-                    "description": "Service description",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "<device_name>/stats": {
-                    "description": "Periodically published stats for each online Shelly plug with a known name",
-                    "payload": {
-                        "device_name": "Name",
-                        "powered_on": "Switch is on",
-                        "active_power_watts": "Power draw in watts",
-                        "voltage_volts": "Voltage",
-                        "current_amps": "Amperage",
-                        "temperature_c": "Device temperature",
-                        "lifetime_energy_use_watt_hour": "Total energy usage in Wh",
-                        "last_minute_energy_use_watt_hour": "Energy used in the last minute in Wh",
-                        "device_current_time": "Device local time",
-                        "device_uptime": "Device uptime in seconds",
-                        "device_ip": "Device WiFi IP address",
-                        "online": "Whether the device is reachable"
-                    }
-                },
-                "ls_devs_reply": {
-                    "description": "List of devices",
-                    "payload": ["device_name_1", "device_name_2"]
-                },
-                "all_stats_reply": {
-                    "description": "Map of device name to stats object",
-                    "payload": "See `<device_name>/stats`",
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service description",
-                    "payload": {"commands": {}, "announcements": {}}
-                },
-            }
-        }
-
     def _bcast(self):
         self._timer = threading.Timer(self._bcast_period_secs, self._bcast)
         self._timer.start()
@@ -120,9 +65,6 @@ class ZmwShellyPlug(ZmwMqttService):
             case "all_stats":
                 self.publish_own_svc_message("all_stats_reply",
                     {d.get_name(): d.get_stats_bg() for d in self._devices if d.get_name()})
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply",
-                    self.get_mqtt_description())
             case _:
                 # Ignore all echo messages
                 pass

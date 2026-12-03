@@ -61,82 +61,60 @@ Old samples are automatically purged daily at 02:22 based on the configured `ret
 
 #### `get_sensor_values`
 
-Read values for one specific sensor by name. Response on get_sensor_values_reply
+Read values for one specific sensor by name
 
 | Param | Description |
 |-------|-------------|
-| `name` | Sensor (eg 'Living_Room', 'Weather') |
+| `name` | Sensor (eg 'Living_Room', 'Weather') (one of: `runtime.sensor_names`) |
 
-#### `get_all_sensor_values`
+Reply on `get_sensor_values_reply`: Dict of metric name to current value
 
-Read a metric (temperature, humidity) across all online sensors. Response on get_all_sensor_values_reply
-
-| Param | Description |
-|-------|-------------|
-| `metric` | Metric (eg 'temperature', 'humidity'...) |
-
-#### `get_known_sensors`
-
-List sensors. Response on get_known_sensors_reply
-
-_No parameters._
-
-#### `get_known_metrics`
-
-List all known metrics in all sensors. Response on get_known_metrics_reply
-
-_No parameters._
-
-#### `get_sensors_measuring`
-
-List sensors measuring this metric. Response on get_sensors_measuring_reply
-
-| Param | Description |
-|-------|-------------|
-| `metric` | Metric name |
-
-#### `get_mqtt_description`
-
-Service description
-
-_No parameters._
-
-### Announcements
-
-#### `get_sensor_values_reply`
-
-Dict of metric name to current value
-
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `<metric>` | <value> |
 
-#### `get_all_sensor_values_reply`
+#### `get_all_sensor_values`
 
-Dict of sensor name to metric value
+Read a metric (temperature, humidity) across all online sensors
 
 | Param | Description |
 |-------|-------------|
+| `metric` | Metric (eg 'temperature', 'humidity'...) (one of: `runtime.metrics`) |
+
+Reply on `get_all_sensor_values_reply`: Dict of sensor name to metric value
+
+| Field | Description |
+|-------|-------------|
 | `<sensor_name>` | <value> |
 
-#### `get_known_sensors_reply`
+#### `get_known_sensors`
 
-List of sensor name strings
+List sensors
+
+_No parameters._
+
+Reply on `get_known_sensors_reply`: List of sensor name strings
 
 Payload: `['<sensor_name>']`
 
-#### `get_known_metrics_reply`
+#### `get_known_metrics`
 
-List of metric name strings
+List all known metrics in all sensors
+
+_No parameters._
+
+Reply on `get_known_metrics_reply`: List of metric name strings
 
 Payload: `['<metric_name>']`
 
-#### `get_sensors_measuring_reply`
+#### `get_sensors_measuring`
 
-List of sensor name strings
+List sensors measuring this metric
+
+| Param | Description |
+|-------|-------------|
+| `metric` | Metric name (one of: `runtime.metrics`) |
+
+Reply on `get_sensors_measuring_reply`: List of sensor name strings
 
 Payload: `['<sensor_name>']`
-
-#### `get_mqtt_description_reply`
-
-Service description

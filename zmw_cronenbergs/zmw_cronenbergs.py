@@ -200,39 +200,6 @@ class ZmwCronenbergs(ZmwMqttService):
             return ["Vacations mode is enabled! Expect random light effects."]
         return []
 
-    def get_mqtt_description(self):
-        return {
-            "description": "Scheduled home automation cron jobs. Has scheduled lights-off, vacation mode (simulates occupancy), "\
-                           "scheduled TTS speaker announcements, weekly low-battery SMS alerts.",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Reads: light state, to decide what the scheduled jobs should toggle.
-            "reads_mqtt_topic": ["zigbee2mqtt"],
-            # Writes: scheduled jobs drive lights and send notifications.
-            "writes_mqtt_topic": ["zigbee2mqtt", "zmw_sms", "zmw_speaker_announce"],
-            "commands": {
-                "get_stats": {
-                    "description": "light check history, vacation mode, battery info. Response on get_stats_reply",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "get_stats_reply": {
-                    "description": "Service stats",
-                    "payload": {
-                        "light_check_history": "light check events",
-                        "vacations_mode": "bool, vacation mode enabled",
-                        "scheduled_jobs": "List of scheduled jobs and their config",
-                        "battery_things": "List of devices and their battery levels",
-                    }
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service description",
-                    "payload": {"commands": {}, "announcements": {}}
-                },
-            }
-        }
-
     def on_dep_published_message(self, _svc_name, _subtopic, _payload):
         # We don't need any replies from deps, ignore them
         pass
@@ -245,9 +212,6 @@ class ZmwCronenbergs(ZmwMqttService):
             case "get_stats":
                 stats = json.loads(self._get_stats())
                 self.publish_own_svc_message("get_stats_reply", stats)
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply",
-                    self.get_mqtt_description())
             case _:
                 log.warning("Ignoring unknown message '%s'", subtopic)
 

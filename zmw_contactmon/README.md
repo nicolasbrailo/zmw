@@ -58,50 +58,44 @@ Temporarily disable/silence/mute this service's contact sensor chimes. Some door
 |-------|-------------|
 | `timeout?` | Seconds to skip chimes (clamped to 5..chime_skip_max_secs) |
 
+Reply on `skip_chimes_reply`: Chimes are now skipped. Service state, same as get_runtime_state_reply
+
+(see get_runtime_state_reply)
+
 #### `enable_chimes`
 
 Re-enable chimes immediately
 
 _No parameters._
 
-#### `publish_state`
+Reply on `enable_chimes_reply`: Chimes are now enabled. Service state, same as get_runtime_state_reply
 
-Get open/closed state of monitored contact sensors. Response on publish_state_reply
+(see get_runtime_state_reply)
 
-_No parameters._
+#### `get_runtime_state`
 
-#### `get_mqtt_description`
-
-Service description
+Get open/closed state of monitored contact sensors
 
 _No parameters._
 
-### Announcements
+Reply on `get_runtime_state_reply`: Service state
 
-#### `publish_state_reply`
-
-Service state. Published after skip_chimes, enable_chimes, or publish_state
-
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `sensors` | Dict of sensor_name -> {in_normal_state, contact, ...} |
 | `history` | Recent contact state changes |
 | `skipping_chimes` | true if chimes currently suppressed |
 | `skipping_chimes_timeout_secs?` | Seconds until chimes re-enable |
 
+### Announcements
+
 #### `<sensor_name>/contact`
 
 Published when a contact sensor changes state
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `sensor` | Name |
 | `contact` | Contact state |
 | `prev_contact` | Previous contact state |
 | `entering_non_normal` | True if entering non-default state (eg true if a door is open) |
-
-#### `get_mqtt_description_reply`
-
-Service definition
-
-(this object)

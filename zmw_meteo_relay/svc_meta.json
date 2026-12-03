@@ -1,0 +1,60 @@
+{
+  "description": "Caching relay for Open-Meteo forecasts. Clients ask for the default location or a lat/lon; nearby requests share one cached report, refreshed periodically. Replies carry the Open-Meteo response verbatim.",
+  "reads_mqtt_topic": [],
+  "writes_mqtt_topic": [],
+  "commands": {
+    "get_weather": {
+      "description": "Get the weather report for a location (default location if lat/lon are omitted)",
+      "params": {
+        "lat?": {
+          "description": "Latitude"
+        },
+        "lon?": {
+          "description": "Longitude"
+        },
+        "client?": {
+          "description": "Name of the requester, shown in the UI and echoed in the reply"
+        }
+      },
+      "reply": {
+        "description": "Weather report. `weather` is the Open-Meteo response verbatim, or null if no data is available (see `error`)",
+        "payload": {
+          "lat": "Requested latitude (null for default)",
+          "lon": "Requested longitude (null for default)",
+          "client": "Echo of the requester's client name",
+          "location": "Known location serving the request: {id, lat, lon, is_default}",
+          "fetched_at": "When the report was fetched from Open-Meteo",
+          "weather": "Open-Meteo forecast response",
+          "error?": "Set if no data is available"
+        }
+      }
+    },
+    "get_known_locations": {
+      "description": "List known locations and their fetch status",
+      "params": {},
+      "reply": {
+        "description": "Known locations",
+        "payload": [
+          {
+            "id": "Location id",
+            "lat": "Latitude",
+            "lon": "Longitude",
+            "is_default": "True for the default location",
+            "fetched_at": "Last good fetch",
+            "last_error": "Last fetch error, null if healthy"
+          }
+        ]
+      }
+    }
+  },
+  "announcements": {
+    "weather_updated": {
+      "description": "A new report was fetched from Open-Meteo for a known location (periodic update, retry, or a new location). Subscribe to this instead of polling",
+      "payload": {
+        "location": "Known location: {id, lat, lon, is_default}",
+        "fetched_at": "When the report was fetched from Open-Meteo",
+        "weather": "Open-Meteo forecast response, verbatim"
+      }
+    }
+  }
+}

@@ -40,73 +40,48 @@ This service does not require a `config.json`. All configuration is provided via
 
 #### `get_lights`
 
-State of all lights. Response on get_lights_reply
+State of all lights
 
 _No parameters._
 
-#### `get_switches`
-
-State of all switches. Response on get_switches_reply
-
-_No parameters._
-
-#### `all_lights_on`
-
-Turn on all lights matching a name prefix at 80% brightness. Response on all_lights_on_reply
-
-| Param | Description |
-|-------|-------------|
-| `prefix?` | Prefix to filter lights (eg 'TVRoom') |
-
-#### `all_lights_off`
-
-Turn off all lights matching a name prefix. Response on all_lights_off_reply
-
-| Param | Description |
-|-------|-------------|
-| `prefix?` | Prefix to filter lights (eg 'TVRoom') |
-
-#### `get_mqtt_description`
-
-Service description
-
-_No parameters._
-
-### Announcements
-
-#### `get_lights_reply`
-
-Array of light state objects
+Reply on `get_lights_reply`: Array of light state objects
 
 Payload: `[{'name': 'Light', 'state': 'ON/OFF', 'brightness': '0-255', '...': 'other device-specific fields'}]`
 
-#### `get_switches_reply`
+#### `get_switches`
 
-Array of switch state objects
+State of all switches
+
+_No parameters._
+
+Reply on `get_switches_reply`: Array of switch state objects
 
 Payload: `[{'name': 'Switch', 'state': 'ON/OFF'}]`
 
-#### `all_lights_on_reply`
+#### `all_lights_on`
 
-all_lights_on completed
+Turn on, at 80% brightness, all lights whose name starts with prefix (a group, eg a room, or a single light). No prefix: every light
 
 | Param | Description |
+|-------|-------------|
+| `prefix?` | Group or light name prefix (eg 'TVRoom') (one of: `runtime.light_prefixes`) |
+
+Reply on `all_lights_on_reply`: all_lights_on completed
+
+| Field | Description |
 |-------|-------------|
 | `status` | ok |
 
-#### `all_lights_off_reply`
+#### `all_lights_off`
 
-all_lights_off completed
+Turn off all lights whose name starts with prefix (a group, eg a room, or a single light). No prefix: every light
 
 | Param | Description |
+|-------|-------------|
+| `prefix?` | Group or light name prefix (eg 'TVRoom') (one of: `runtime.light_prefixes`) |
+
+Reply on `all_lights_off_reply`: all_lights_off completed
+
+| Field | Description |
 |-------|-------------|
 | `status` | ok |
-
-#### `get_mqtt_description_reply`
-
-Service description
-
-| Param | Description |
-|-------|-------------|
-| `commands` | {} |
-| `announcements` | {} |

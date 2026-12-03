@@ -81,7 +81,7 @@ Move Spotify playback to set of Sonos speakers
 
 | Param | Description |
 |-------|-------------|
-| `<speaker_name>` | {'vol?': 'level (0-100)'} |
+| `<speaker_name>` | Speaker to play on, as a key; its value is {"vol?": level 0-100} (one of: `runtime.speaker_names`) |
 
 #### `spotify_hijack_or_toggle_play`
 
@@ -89,7 +89,7 @@ If playing, pause. If paused, resume. Otherwise, start a new Spotify hijack
 
 | Param | Description |
 |-------|-------------|
-| `<speaker_name>` | {'vol?': 'level (0-100)'} |
+| `<speaker_name>` | Speaker to play on, as a key; its value is {"vol?": level 0-100} (one of: `runtime.speaker_names`) |
 
 #### `pause`
 
@@ -105,77 +105,52 @@ Stop playback, destroy groups
 
 _No parameters._
 
-#### `world_state`
+#### `get_runtime_state`
 
-Get Sonos network state. Response on world_state_reply
-
-_No parameters._
-
-#### `ls_speakers`
-
-List of speaker names. Response on ls_speakers_reply
+Get Sonos network state
 
 _No parameters._
 
-#### `get_sonos_play_uris`
+Reply on `get_runtime_state_reply`: Network state
 
-URIs playing on each speaker. Response on get_sonos_play_uris_reply
-
-_No parameters._
-
-#### `get_spotify_context`
-
-Get Spotify context/state. Response on get_spotify_context_reply
-
-_No parameters._
-
-#### `get_mqtt_description`
-
-Service description
-
-_No parameters._
-
-### Announcements
-
-#### `world_state_reply`
-
-Network state
-
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `speakers` | List of speaker state |
 | `groups` | Map of coordinator name to member |
 | `zones` | List of zone names |
 | `age_secs` | Age of this state; if over 30, a refresh is running |
 
-#### `ls_speakers_reply`
+#### `ls_speakers`
 
-speaker list
+List of speaker names
+
+_No parameters._
+
+Reply on `ls_speakers_reply`: speaker list
 
 Payload: `['names']`
 
-#### `get_sonos_play_uris_reply`
+#### `get_sonos_play_uris`
 
-Currently playing
+URIs playing on each speaker
 
-| Param | Description |
+_No parameters._
+
+Reply on `get_sonos_play_uris_reply`: Currently playing
+
+| Field | Description |
 |-------|-------------|
 | `<speaker_name>` | URI |
 
-#### `get_spotify_context_reply`
+#### `get_spotify_context`
 
-Spotify info with context URI and current track
+Get Spotify context/state
 
-| Param | Description |
+_No parameters._
+
+Reply on `get_spotify_context_reply`: Spotify info with context URI and current track
+
+| Field | Description |
 |-------|-------------|
 | `media_info` | dict |
 | `error?` | Set if Spotify state is unavailable |
-
-#### `get_mqtt_description_reply`
-
-Service description
-
-| Param | Description |
-|-------|-------------|
-| `commands` | ... |
-| `announcements` | ... |

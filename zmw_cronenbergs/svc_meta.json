@@ -1,0 +1,27 @@
+{
+  "description": "Scheduled home automation cron jobs. Has scheduled lights-off, vacation mode (simulates occupancy), scheduled TTS speaker announcements, weekly low-battery SMS alerts.",
+  "reads_mqtt_topic": [
+    "zigbee2mqtt"
+  ],
+  "writes_mqtt_topic": [
+    "zigbee2mqtt",
+    "zmw_sms",
+    "zmw_speaker_announce"
+  ],
+  "commands": {
+    "get_stats": {
+      "description": "light check history, vacation mode, battery info",
+      "params": {},
+      "reply": {
+        "description": "Service stats",
+        "payload": {
+          "light_check_history": "light check events",
+          "vacations_mode": "bool, vacation mode enabled",
+          "scheduled_jobs": "List of scheduled jobs and their config",
+          "battery_things": "List of devices and their battery levels"
+        }
+      }
+    }
+  },
+  "announcements": {}
+}

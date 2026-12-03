@@ -1,0 +1,59 @@
+{
+  "description": "Monitors Zigbee contact sensors (doors, windows). Actions on state change, timeouts, or curfew. Actions: SMS notifications, speaker announcements. Actions can be suppressed.",
+  "reads_mqtt_topic": [
+    "zigbee2mqtt"
+  ],
+  "writes_mqtt_topic": [
+    "zmw_speaker_announce",
+    "zmw_sms"
+  ],
+  "assistant_context": [
+    "runtime.sensor_names"
+  ],
+  "commands": {
+    "skip_chimes": {
+      "description": "Temporarily disable/silence/mute this service's contact sensor chimes. Some doors' chimes may be played by another service (eg ZmwDoorman's front door): use that service's skip_chimes, which also relays to this one",
+      "params": {
+        "timeout?": {
+          "description": "Seconds to skip chimes (clamped to 5..chime_skip_max_secs)"
+        }
+      },
+      "reply": {
+        "description": "Chimes are now skipped. Service state, same as get_runtime_state_reply",
+        "payload": "(see get_runtime_state_reply)"
+      }
+    },
+    "enable_chimes": {
+      "description": "Re-enable chimes immediately",
+      "params": {},
+      "reply": {
+        "description": "Chimes are now enabled. Service state, same as get_runtime_state_reply",
+        "payload": "(see get_runtime_state_reply)"
+      }
+    },
+    "get_runtime_state": {
+      "description": "Get open/closed state of monitored contact sensors",
+      "params": {},
+      "reply": {
+        "description": "Service state",
+        "payload": {
+          "sensors": "Dict of sensor_name -> {in_normal_state, contact, ...}",
+          "history": "Recent contact state changes",
+          "skipping_chimes": "true if chimes currently suppressed",
+          "skipping_chimes_timeout_secs?": "Seconds until chimes re-enable"
+        }
+      }
+    }
+  },
+  "announcements": {
+    "<sensor_name>/contact": {
+      "description": "Published when a contact sensor changes state",
+      "payload": {
+        "sensor": "Name",
+        "contact": "Contact state",
+        "prev_contact": "Previous contact state",
+        "entering_non_normal": "True if entering non-default state (eg true if a door is open)"
+      }
+    }
+  }
+}

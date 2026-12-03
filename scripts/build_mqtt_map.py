@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build a Mermaid MQTT topic map from every service's get_mqtt_description().
+"""Build a Mermaid MQTT topic map from every service's svc_meta.json.
 
 Each ZMW service *owns* one MQTT topic (its ``svc_topic``) and talks to others,
-declared in get_mqtt_description() as ``reads_mqtt_topic`` (topics it subscribes
+declared in svc_meta.json as ``reads_mqtt_topic`` (topics it subscribes
 to) and ``writes_mqtt_topic`` (topics it publishes commands/state into). This
 script reads those facts from every zmw_* service and renders a single Mermaid
 ``flowchart`` of which topics live on the broker and which way messages travel
@@ -28,8 +28,7 @@ Usage:
 import os
 import sys
 
-# Reuse the AST helpers already used to render the per-service MQTT sections.
-from update_readme_mqtt import load_mqtt_description, get_svc_topic
+from update_readme_mqtt import load_svc_meta, get_svc_topic
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -64,7 +63,7 @@ def collect_services():
         if not os.path.isfile(py_path):
             continue
 
-        desc = load_mqtt_description(svc_dir)
+        desc = load_svc_meta(svc_dir)
         if desc is None:
             # Aggregator/monitor services (Dashboard, Servicemon, Assistant) don't
             # expose a service interface; they subscribe broadly and are omitted.
@@ -179,7 +178,7 @@ def build_section(svcs):
     body = [
         BEGIN_MARKER,
         "",
-        "The diagram below is generated from every service's `get_mqtt_description()`:",
+        "The diagram below is generated from every service's `svc_meta.json`:",
         "`svc_topic` for the topic each service owns, plus `reads_mqtt_topic` and",
         "`writes_mqtt_topic` for the topics it talks to.",
         "",

@@ -108,73 +108,118 @@ To update it to whatever is on the upstream default branch: `make roombapy_dep_u
 
 ### Commands
 
-#### `get_state`
+#### `get_runtime_state`
 
-Current state of all robots. Response on get_state_reply
+Current state of all robots
 
 _No parameters._
+
+Reply on `get_runtime_state_reply`: Map of robot alias to state
+
+See `<alias>/state`
 
 #### `get_history`
 
-Last runs of each robot, newest first. Response on get_history_reply
+Last runs of each robot, newest first
 
 _No parameters._
+
+Reply on `get_history_reply`: Map of robot alias to its last runs (missions, and scheduled runs that didn't start), newest first
+
+| Field | Description |
+|-------|-------------|
+| `<alias>` | [{'start': 'Start, epoch secs (for missed runs, when the miss was detected)', 'end': 'End, epoch secs, or null while running', 'scheduled': "Started by a schedule (the robot's own or the service's)", 'scheduled_time': 'Scheduled start (HH:MM), if known', 'initiator': "Who started it, as reported by the robot (eg 'localApp', 'schedule')", 'mission_id': "Robot's mission ID", 'minutes': 'Mission duration, as last seen while running', 'sqft': 'Area cleaned, as last seen while running', 'problems': "Problems seen during the mission (eg 'is stuck', 'disconnected')", 'details': 'Robot state when it ended (if not ok), or why the run was missed'}] |
 
 #### `start`
 
-Start cleaning (or resume, if paused). Response on start_reply
+Start cleaning (or resume, if paused)
 
 | Param | Description |
 |-------|-------------|
 | `alias` | Robot alias, as in config |
+
+Reply on `start_reply`: start sent to robot (or failed to)
+
+| Field | Description |
+|-------|-------------|
+| `alias` | Robot alias |
+| `status` | ok/not_connected/unknown_device |
 
 #### `pause`
 
-Pause cleaning. Response on pause_reply
+Pause cleaning
 
 | Param | Description |
 |-------|-------------|
 | `alias` | Robot alias, as in config |
+
+Reply on `pause_reply`: pause sent to robot (or failed to)
+
+| Field | Description |
+|-------|-------------|
+| `alias` | Robot alias |
+| `status` | ok/not_connected/unknown_device |
+
+#### `stop`
+
+Stop cleaning, and stay where it is
+
+| Param | Description |
+|-------|-------------|
+| `alias` | Robot alias, as in config |
+
+Reply on `stop_reply`: stop sent to robot (or failed to)
+
+| Field | Description |
+|-------|-------------|
+| `alias` | Robot alias |
+| `status` | ok/not_connected/unknown_device |
 
 #### `dock`
 
-Stop cleaning, and go back to the dock. Response on dock_reply
+Stop cleaning, and go back to the dock
 
 | Param | Description |
 |-------|-------------|
 | `alias` | Robot alias, as in config |
+
+Reply on `dock_reply`: dock sent to robot (or failed to)
+
+| Field | Description |
+|-------|-------------|
+| `alias` | Robot alias |
+| `status` | ok/not_connected/unknown_device |
 
 #### `find`
 
-Play the locate chime, without moving. Response on find_reply
+Play the locate chime, without moving
 
 | Param | Description |
 |-------|-------------|
 | `alias` | Robot alias, as in config |
 
-#### `set_setting`
+Reply on `find_reply`: find sent to robot (or failed to)
 
-Change a robot setting. Response on set_setting_reply
-
-| Param | Description |
+| Field | Description |
 |-------|-------------|
-| `alias` | Robot alias, as in config |
-| `setting` | None |
-| `value` | None |
+| `alias` | Robot alias |
+| `status` | ok/not_connected/unknown_device |
 
 #### `get_raw_state`
 
-Debug: everything a robot reports, unparsed. Response on get_raw_state_reply
+Debug: everything a robot reports, unparsed
 
 | Param | Description |
 |-------|-------------|
 | `alias` | Robot alias, as in config |
 
-#### `get_mqtt_description`
+Reply on `get_raw_state_reply`: Everything the robot reports
 
-Service description
-
-_No parameters._
+| Field | Description |
+|-------|-------------|
+| `alias` | Robot alias |
+| `connected` | Connection is up |
+| `reported` | {} |
 
 ### Announcements
 
@@ -182,7 +227,7 @@ _No parameters._
 
 Published when a robot's state changes
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `alias` | Robot alias, as in config |
 | `connected` | Local connection to robot is up. If false, no other fields are present |
@@ -203,81 +248,3 @@ Published when a robot's state changes
 | `wifi` | {'rssi': 'Signal strength, dBm', 'snr': 'Signal to noise ratio'} |
 | `position_supported` | Robot answers position requests (null until known) |
 | `position` | Last known position, or null: {x_m, y_m, theta_rad}, origin at the dock |
-
-#### `get_raw_state_reply`
-
-Everything the robot reports
-
-| Param | Description |
-|-------|-------------|
-| `alias` | Robot alias |
-| `connected` | Connection is up |
-| `reported` | {} |
-
-#### `get_state_reply`
-
-Map of robot alias to state
-
-See `<alias>/state`
-
-#### `get_history_reply`
-
-Map of robot alias to its last runs (missions, and scheduled runs that didn't start), newest first
-
-| Param | Description |
-|-------|-------------|
-| `<alias>` | [{'start': 'Start, epoch secs (for missed runs, when the miss was detected)', 'end': 'End, epoch secs, or null while running', 'result': None, 'scheduled': "Started by a schedule (the robot's own or the service's)", 'scheduled_time': 'Scheduled start (HH:MM), if known', 'initiator': "Who started it, as reported by the robot (eg 'localApp', 'schedule')", 'mission_id': "Robot's mission ID", 'minutes': 'Mission duration, as last seen while running', 'sqft': 'Area cleaned, as last seen while running', 'problems': "Problems seen during the mission (eg 'is stuck', 'disconnected')", 'details': 'Robot state when it ended (if not ok), or why the run was missed'}] |
-
-#### `start_reply`
-
-start sent to robot (or failed to)
-
-| Param | Description |
-|-------|-------------|
-| `alias` | Robot alias |
-| `status` | ok/not_connected/unknown_device |
-
-#### `pause_reply`
-
-pause sent to robot (or failed to)
-
-| Param | Description |
-|-------|-------------|
-| `alias` | Robot alias |
-| `status` | ok/not_connected/unknown_device |
-
-#### `dock_reply`
-
-dock sent to robot (or failed to)
-
-| Param | Description |
-|-------|-------------|
-| `alias` | Robot alias |
-| `status` | ok/not_connected/unknown_device |
-
-#### `find_reply`
-
-find sent to robot (or failed to)
-
-| Param | Description |
-|-------|-------------|
-| `alias` | Robot alias |
-| `status` | ok/not_connected/unknown_device |
-
-#### `set_setting_reply`
-
-Setting sent to robot (or failed to)
-
-| Param | Description |
-|-------|-------------|
-| `alias` | Robot alias |
-| `status` | ok/not_connected/unknown_device/unknown_setting/bad_value |
-
-#### `get_mqtt_description_reply`
-
-Service description
-
-| Param | Description |
-|-------|-------------|
-| `commands` | {} |
-| `announcements` | {} |

@@ -41,7 +41,7 @@ class ZmwContactmon(ZmwMqttService):
             self._sched.add_job(self._curfew, 'cron', hour=int(curfew_time[0]), minute=int(curfew_time[1]))
             log.info("Curfew check scheduled daily at %s", cfg['curfew_hour'])
 
-        www.serve_url('/get_runtime_state', self._get_runtime_state)
+        www.serve_url('/get_runtime_state', self.get_runtime_state)
         www.serve_url('/skip_chimes', self._exec.skip_chimes_with_timeout)
         www.serve_url('/skip_chimes_with_timeout/<duration_secs>', self._exec.skip_chimes_with_timeout)
         www.serve_url('/enable_chimes', self._exec.enable_chimes)
@@ -58,82 +58,6 @@ class ZmwContactmon(ZmwMqttService):
             alerts.append(f"{sensor}: {status}")
         return alerts
 
-    def _build_llm_context_extra(self):
-        names = list(self._actions_on_sensor_change.keys())
-        if not names:
-            return ''
-        return "Sensors: " + ', '.join(names)
-
-    def get_mqtt_description(self):
-        return {
-                "description": "Monitors Zigbee contact sensors (doors, windows). Actions on state change, timeouts, or curfew. "\
-                               "Actions: SMS notifications, speaker announcements. Actions can be suppressed.",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Reads: contact sensor state only (on_dep_published_message ignores deps).
-            "reads_mqtt_topic": ["zigbee2mqtt"],
-            # Writes: transition actions push announcements/messages out.
-            "writes_mqtt_topic": ["zmw_speaker_announce", "zmw_sms"],
-            "sensors": [
-                {"name": name, "normal_state": acts["normal_state"]}
-                for name, acts in self._actions_on_sensor_change.items()
-            ],
-            "llm_context_extra": self._build_llm_context_extra(),
-            "commands": {
-                "skip_chimes": {
-                    "description": "Temporarily disable/silence/mute this service's contact sensor chimes. Some "
-                                   "doors' chimes may be played by another service (eg ZmwDoorman's front door): "
-                                   "use that service's skip_chimes, which also relays to this one. Response on "
-                                   "skip_chimes_reply",
-                    "params": {"timeout?": "Seconds to skip chimes (clamped to 5..chime_skip_max_secs)"}
-                },
-                "enable_chimes": {
-                    "description": "Re-enable chimes immediately. Response on enable_chimes_reply",
-                    "params": {}
-                },
-                "get_runtime_state": {
-                    "description": "Get open/closed state of monitored contact sensors. Response on get_runtime_state_reply",
-                    "params": {}
-                },
-                "get_mqtt_description": {
-                    "description": "Service description",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "get_runtime_state_reply": {
-                    "description": "Service state",
-                    "payload": {
-                        "sensors": "Dict of sensor_name -> {in_normal_state, contact, ...}",
-                        "history": "Recent contact state changes",
-                        "skipping_chimes": "true if chimes currently suppressed",
-                        "skipping_chimes_timeout_secs?": "Seconds until chimes re-enable"
-                    }
-                },
-                "skip_chimes_reply": {
-                    "description": "Chimes are now skipped. Service state, same as get_runtime_state_reply",
-                    "payload": "(see get_runtime_state_reply)"
-                },
-                "enable_chimes_reply": {
-                    "description": "Chimes are now enabled. Service state, same as get_runtime_state_reply",
-                    "payload": "(see get_runtime_state_reply)"
-                },
-                "<sensor_name>/contact": {
-                    "description": "Published when a contact sensor changes state",
-                    "payload": {
-                        "sensor": "Name",
-                        "contact": "Contact state",
-                        "prev_contact": "Previous contact state",
-                        "entering_non_normal": "True if entering non-default state (eg true if a door is open)"
-                    }
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service definition",
-                    "payload": "(this object)"
-                },
-            }
-        }
-
     def on_service_received_message(self, subtopic, msg):
         """ MQTT callback """
         if subtopic.endswith('_reply'):
@@ -145,26 +69,25 @@ class ZmwContactmon(ZmwMqttService):
                 except HTTPException as ex:
                     log.warning("Ignoring invalid skip_chimes request %s: %s", msg, ex.description)
                     return
-                self.publish_own_svc_message("skip_chimes_reply", self._get_runtime_state())
+                self.publish_own_svc_message("skip_chimes_reply", self.get_runtime_state())
             case "enable_chimes":
                 self._exec.enable_chimes()
-                self.publish_own_svc_message("enable_chimes_reply", self._get_runtime_state())
+                self.publish_own_svc_message("enable_chimes_reply", self.get_runtime_state())
             case "get_runtime_state":
-                self.publish_own_svc_message("get_runtime_state_reply", self._get_runtime_state())
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply", self.get_mqtt_description())
+                self.publish_own_svc_message("get_runtime_state_reply", self.get_runtime_state())
             case _:
                 pass  # Ignore unknown subtopics and sensor echos
 
     def on_dep_published_message(self, svc_name, subtopic, msg):
         pass
 
-    def _get_runtime_state(self):
+    def get_runtime_state(self):
         return {
             'sensors': self._z2m.get_sensors_state(),
             'history': self._z2m.get_contact_history(),
             'skipping_chimes': self._exec.get_skipping_chimes(),
             'skipping_chimes_timeout_secs': self._exec.get_skipping_chimes_timeout_secs(),
+            'sensor_names': sorted(self._actions_on_sensor_change.keys()),
         }
 
     def _on_sensor_change(self, thing, contact, contact_action, prev_contact_state, entering_non_normal):

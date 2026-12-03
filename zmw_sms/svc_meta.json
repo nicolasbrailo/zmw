@@ -1,0 +1,99 @@
+{
+  "description": "Sends SMS for other services, over Telegram, WhatsApp and Delta Chat, picking the backend from each SMS's source and reason. Relays SMS commands and voice messages users send.",
+  "reads_mqtt_topic": [],
+  "writes_mqtt_topic": [],
+  "commands": {
+    "register_command": {
+      "description": "Register an SMS command in every backend that supports commands, relayed over on_command/<cmd> when invoked",
+      "params": {
+        "cmd": {
+          "description": "Command name (without /)"
+        },
+        "descr": {
+          "description": "Description"
+        }
+      }
+    },
+    "send_photo": {
+      "description": "Send photo",
+      "params": {
+        "path": {
+          "description": "Local file path to the image"
+        },
+        "msg?": {
+          "description": "Caption"
+        },
+        "msg_source": {
+          "description": "Service sending this message (eg zmw_doorman)"
+        },
+        "msg_reason": {
+          "description": "Why it's sent (eg doorbell); picks the backend, with msg_source"
+        },
+        "in_reply_to?": {
+          "description": "msg_id of the SMS this answers: goes back to its backend, not routed"
+        }
+      }
+    },
+    "send_text": {
+      "description": "Send text",
+      "params": {
+        "msg": {
+          "description": "Text"
+        },
+        "msg_source": {
+          "description": "Service sending this message (eg zmw_doorman)"
+        },
+        "msg_reason": {
+          "description": "Why it's sent (eg doorbell); picks the backend, with msg_source"
+        },
+        "in_reply_to?": {
+          "description": "msg_id of the SMS this answers: goes back to its backend, not routed"
+        }
+      }
+    },
+    "get_history": {
+      "description": "Sent SMS history",
+      "params": {},
+      "reply": {
+        "description": "Sent SMS, latest last",
+        "payload": [
+          {
+            "time": "ISO timestamp",
+            "type": "text|photo",
+            "msg_source": "Sender",
+            "msg_reason": "Reason",
+            "backend": "Where it was routed",
+            "sent": "False if the backend didn't send it (eg rate limited)",
+            "msg": "Text or caption",
+            "path?": "Photo"
+          }
+        ]
+      }
+    }
+  },
+  "announcements": {
+    "on_command/<cmd>": {
+      "description": "User invoked <cmd> over SMS",
+      "payload": {
+        "cmd": "Command name",
+        "cmd_args": "User args",
+        "from": "Sender",
+        "chat": "Chat info",
+        "msg_id": "Id of this SMS, to answer it with in_reply_to"
+      }
+    },
+    "on_voice": {
+      "description": "Voice message received over SMS (max 60s)",
+      "payload": {
+        "path": "Original audio file path",
+        "wav_path": "Transcoded WAV path (null if failed)",
+        "from_id": "Sender ID",
+        "from_name": "Sender name",
+        "chat_id": "Chat ID",
+        "duration": "Duration (seconds)",
+        "original_mime_type": "original audio MIME",
+        "msg_id": "Id of this SMS, to answer it with in_reply_to"
+      }
+    }
+  }
+}

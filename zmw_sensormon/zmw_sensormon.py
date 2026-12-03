@@ -17,6 +17,8 @@ import threading
 
 log = build_logger("ZmwSensormon")
 
+_USEFUL_METRICS = {'temperature', 'humidity', 'pm25', 'voc_index', 'feels_like_temp'}
+
 # 'linkquality' can be monitored too, but that means we're monitoring a lot more than sensors
 INTERESTING_ACTIONS = [
     'ac_frequency', 'battery', 'contact', 'current_a', 'current_b', 'device_temperature',
@@ -211,105 +213,6 @@ class ZmwSensormon(ZmwMqttService):
         www.serve_url('/sensors/get/<name>', self._get_sensor_values)
         www.serve_url('/sensors/get_all/<metric>', self._get_all_sensor_values)
 
-    def _build_llm_grammar_values(self):
-        vals = {}
-        known = self._sensors.get_known_sensors()
-        if known:
-            vals['name'] = sorted(known)
-            all_metrics = set()
-            for sensor_name in known:
-                all_metrics.update(self._sensors.get_metrics_for_sensor(sensor_name))
-            if all_metrics:
-                vals['metric'] = sorted(all_metrics)
-        return vals
-
-    def _build_llm_context_extra(self):
-        _USEFUL_METRICS = {'temperature', 'humidity', 'pm25', 'voc_index', 'feels_like_temp'}
-        items = []
-        for sensor_name in self._sensors.get_known_sensors():
-            metrics = self._sensors.get_metrics_for_sensor(sensor_name)
-            useful = [m for m in metrics if m in _USEFUL_METRICS]
-            if not useful:
-                continue
-            items.append(f"{sensor_name} ({', '.join(useful)})")
-        if not items:
-            return ''
-        return "Sensors: " + '; '.join(items)
-
-    def get_mqtt_description(self):
-        return {
-            "description": "Check if your room is hot or cold: sensor monitoring and history. Supports Zigbee, Shelly, and outside weather. "\
-                           "Exposes current values and timeseries for temperature, humidity, power, battery, etc.",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Reads: z2m sensors, plus plug/homeboard stats via subscribe_with_cb, plus outside weather reports.
-            "reads_mqtt_topic": ["zigbee2mqtt", "zmw_shelly_plug", "zmw_homeboard", "zmw_meteo_relay"],
-            # Writes: publishes virtual things (outside weather, computed metrics) back to z2m.
-            "writes_mqtt_topic": ["zigbee2mqtt"],
-            "commands": {
-                "get_sensor_values": {
-                    "description": "Read values for one specific sensor by name. Response on get_sensor_values_reply",
-                    "params": {"name": "Sensor (eg 'Living_Room', 'Weather')"}
-                },
-                "get_all_sensor_values": {
-                    "description": "Read a metric (temperature, humidity) across all online sensors. Response on get_all_sensor_values_reply",
-                    "params": {"metric": "Metric (eg 'temperature', 'humidity'...)"}
-                },
-                "get_known_sensors": {
-                    "description": "List sensors. Response on get_known_sensors_reply",
-                    "params": {}
-                },
-                "get_known_metrics": {
-                    "description": "List all known metrics in all sensors. Response on get_known_metrics_reply",
-                    "params": {}
-                },
-                "get_sensors_measuring": {
-                    "description": "List sensors measuring this metric. Response on get_sensors_measuring_reply",
-                    "params": {"metric": "Metric name"}
-                },
-                "get_mqtt_description": {
-                    "description": "Service description",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "get_sensor_values_reply": {
-                    "description": "Dict of metric name to current value",
-                    "payload": {"<metric>": "<value>"}
-                },
-                "get_all_sensor_values_reply": {
-                    "description": "Dict of sensor name to metric value",
-                    "payload": {"<sensor_name>": "<value>"}
-                },
-                "get_known_sensors_reply": {
-                    "description": "List of sensor name strings",
-                    "payload": ["<sensor_name>"]
-                },
-                "get_known_metrics_reply": {
-                    "description": "List of metric name strings",
-                    "payload": ["<metric_name>"]
-                },
-                "get_sensors_measuring_reply": {
-                    "description": "List of sensor name strings",
-                    "payload": ["<sensor_name>"]
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service description",
-                    "payload": {}
-                },
-            },
-            "sensors": [
-                {
-                    'name': sensor_name,
-                    'metrics': self._sensors.get_metrics_for_sensor(sensor_name),
-                }
-                for sensor_name in self._sensors.get_known_sensors()
-            ],
-            "llm_skip_commands": ["get_known_sensors", "get_known_metrics", "get_sensors_measuring"],
-            "llm_context_extra": self._build_llm_context_extra(),
-            "llm_grammar_values": self._build_llm_grammar_values(),
-        }
-
     def on_service_came_up(self, service_name):
         super().on_service_came_up(service_name)
         if service_name == METEO_RELAY_SVC:
@@ -333,6 +236,18 @@ class ZmwSensormon(ZmwMqttService):
         if not (payload.get('location') or {}).get('is_default'):
             return
         self._outside_weather.on_weather_report(payload.get('weather'))
+
+    def get_runtime_state(self):
+        sensors = [{'name': name, 'metrics': self._sensors.get_metrics_for_sensor(name)}
+                   for name in self._sensors.get_known_sensors()]
+        return {
+            "sensors": sensors,
+            "sensor_names": sorted(s['name'] for s in sensors),
+            "metrics": sorted({m for s in sensors for m in s['metrics']}),
+            # Sensors a person would ask about, and the metrics they'd ask for (eg not buttons, nor battery)
+            "sensor_metrics": {s['name']: useful for s in sensors
+                               if (useful := [m for m in s['metrics'] if m in _USEFUL_METRICS])},
+        }
 
     def on_service_received_message(self, subtopic, payload):
         if subtopic.endswith('_reply'):
@@ -361,9 +276,6 @@ class ZmwSensormon(ZmwMqttService):
                     return
                 self.publish_own_svc_message("get_sensors_measuring_reply",
                     self._sensors.get_known_sensors_measuring(payload['metric']))
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply",
-                    self.get_mqtt_description())
             case _:
                 log.warning("Ignoring unknown message '%s'", subtopic)
 

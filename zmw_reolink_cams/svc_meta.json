@@ -1,0 +1,150 @@
+{
+  "description": "Multi-camera Reolink service with motion detection, doorbell events, recording, NVR. Connects via webhook/ONVIF, broadcasts events over MQTT, expose snapshot/recording controls.",
+  "reads_mqtt_topic": [],
+  "writes_mqtt_topic": [],
+  "commands": {
+    "snap": {
+      "description": "Cam snapshot",
+      "params": {
+        "cam_alias": {
+          "description": "Camera name",
+          "values": "runtime.cam_aliases"
+        }
+      },
+      "reply": {
+        "description": "Snapshot ready",
+        "payload": {
+          "event": "snap_reply",
+          "cam_alias": "Cam name",
+          "cam_host": "Cam IP (may change, use cam_alias)",
+          "snap_path": "Local path to snapshot file"
+        }
+      }
+    },
+    "rec": {
+      "description": "Start recording",
+      "params": {
+        "cam_alias": {
+          "description": "Camera name",
+          "values": "runtime.cam_aliases"
+        },
+        "secs": {
+          "description": "Duration (seconds)"
+        }
+      }
+    },
+    "ls_cams": {
+      "description": "List all configured cams, and whether they are online",
+      "params": {},
+      "reply": {
+        "description": "All configured cams, including offline ones",
+        "payload": [
+          {
+            "cam_alias": "Cam name",
+            "online": "bool"
+          }
+        ]
+      },
+      "assistant_ignore": true
+    }
+  },
+  "announcements": {
+    "on_doorbell_ring": {
+      "description": "Doorbell button was pressed, sent before the snapshot is taken; on_doorbell_ring_has_snapshot follows with it",
+      "payload": {
+        "event": "on_doorbell_ring",
+        "cam_alias": "Cam name",
+        "cam_host": "Cam IP (may change, use cam_alias)",
+        "rtsp_urls": "Stream name (main, sub) -> RTSP URL with credentials; empty if unknown",
+        "full_cam_msg": "Raw cam event"
+      }
+    },
+    "on_doorbell_ring_has_snapshot": {
+      "description": "Doorbell button was pressed, with a snapshot",
+      "payload": {
+        "event": "on_doorbell_ring_has_snapshot",
+        "cam_alias": "Cam name",
+        "cam_host": "Cam IP (may change, use cam_alias)",
+        "snap_path": "Path to snapshot",
+        "full_cam_msg": "Raw cam event"
+      }
+    },
+    "on_motion_started": {
+      "description": "Camera detected motion, sent before the snapshot is taken and the recording starts; on_motion_detected follows with the snapshot",
+      "payload": {
+        "event": "on_motion_started",
+        "cam_alias": "Cam name",
+        "cam_host": "Cam IP (may change, use cam_alias)",
+        "rtsp_urls": "Stream name (main, sub) -> RTSP URL with credentials; empty if unknown",
+        "motion_level": "Motion confidence",
+        "full_cam_msg": "Raw cam event"
+      }
+    },
+    "on_motion_detected": {
+      "description": "Camera detected motion, with a snapshot",
+      "payload": {
+        "event": "on_motion_detected",
+        "cam_alias": "Cam name",
+        "cam_host": "Cam IP (may change, use cam_alias)",
+        "path_to_img": "Snapshot path",
+        "motion_level": "Motion confidence",
+        "full_cam_msg": "Raw cam event"
+      }
+    },
+    "on_motion_cleared": {
+      "description": "Motion cleared by camera",
+      "payload": {
+        "event": "on_motion_cleared",
+        "cam_alias": "Cam name",
+        "cam_host": "Cam IP (may change, use cam_alias)",
+        "full_cam_msg": "Raw cam event"
+      }
+    },
+    "on_motion_timeout": {
+      "description": "Motion event timed out without camera reporting clear",
+      "payload": {
+        "event": "on_motion_timeout",
+        "cam_alias": "Cam name",
+        "cam_host": "Cam IP (may change, use cam_alias)",
+        "timeout": "seconds"
+      }
+    },
+    "on_new_recording": {
+      "description": "New recording completed and is available",
+      "payload": {
+        "event": "on_new_recording",
+        "cam_alias": "Cam name",
+        "cam_host": "Cam IP (may change, use cam_alias)",
+        "path": "Local path to recording file"
+      }
+    },
+    "on_recording_failed": {
+      "description": "Recording failed",
+      "payload": {
+        "event": "on_recording_failed",
+        "cam_alias": "Cam name",
+        "cam_host": "Cam IP (may change, use cam_alias)",
+        "path": "Path of failed recording"
+      }
+    },
+    "on_reencoding_ready": {
+      "description": "Re-encoding of a recording completed",
+      "payload": {
+        "event": "on_reencoding_ready",
+        "cam_alias": "Cam name",
+        "cam_host": "Cam IP (may change, use cam_alias)",
+        "orig_path": "Original recording path",
+        "reencode_path": "Re-encoded file path"
+      }
+    },
+    "on_reencoding_failed": {
+      "description": "Re-encoding of a recording failed",
+      "payload": {
+        "event": "on_reencoding_failed",
+        "cam_alias": "Cam name",
+        "cam_host": "Cam IP (may change, use cam_alias)",
+        "path": "Path of failed re-encode"
+      }
+    }
+  }
+}

@@ -72,25 +72,15 @@ Volume
 |-------|-------------|
 | `value` | Level 0-100 |
 
-#### `get_status`
+#### `get_runtime_state`
 
-Get state. Response on get_status_reply
-
-_No parameters._
-
-#### `get_mqtt_description`
-
-MQTT API description. Response on get_mqtt_description_reply
+Get state
 
 _No parameters._
 
-### Announcements
+Reply on `get_runtime_state_reply`: Player state as JSON
 
-#### `get_status_reply`
-
-Player state as JSON
-
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `is_authenticated` | bool |
 | `is_playing` | bool |
@@ -98,9 +88,3 @@ Player state as JSON
 | `media_info?` | dict with title, artist, album_name, etc. |
 | `auth_error?` | why auth is broken (when not authenticated) |
 | `reauth_url` | url (when not authenticated) |
-
-#### `get_mqtt_description_reply`
-
-MQTT API description
-
-The get_mqtt_description() dict itself

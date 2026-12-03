@@ -76,69 +76,6 @@ class ZmwHeating(ZmwMqttService):
             return [f"Boiler '{self._z2m_boiler_name}' not found in the network yet"]
         return []
 
-    def get_mqtt_description(self):
-        return {
-            "description": "Manages heating via a boiler with a Zigbee on/off relay. Has a schedule with on/off overrides, temperature-based rules, and SMS integration",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Reads: boiler/sensor state, /tengofrio boost command.
-            "reads_mqtt_topic": ["zigbee2mqtt", "zmw_sms"],
-            # Writes: drives the boiler, reports back over SMS.
-            "writes_mqtt_topic": ["zigbee2mqtt", "zmw_sms"],
-            "commands": {
-                "get_runtime_state": {
-                    "description": "Service state (schedule, boiler, sensors). Response on get_runtime_state_reply",
-                    "params": {}
-                },
-                "get_cfg_rules": {
-                    "description": "Get heating rules. Response on get_cfg_rules_reply",
-                    "params": {}
-                },
-                "active_schedule": {
-                    "description": "Request today's schedule. Response on active_schedule_reply",
-                    "params": {}
-                },
-                "boost": {
-                    "description": "Turn heating on for N hours",
-                    "params": {"hours?": "Number of hours to boost (1-12)"}
-                },
-                "off_now": {
-                    "description": "Force heating off",
-                    "params": {}
-                },
-                "slot_toggle": {
-                    "description": "Toggle a schedule slot on/off by time name",
-                    "params": {"slot_nm": "Slot time in HH:MM format", "reason?": "Reason to turn on/off"}
-                },
-                "get_mqtt_description": {
-                    "description": "Service description",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "get_runtime_state_reply": {
-                    "description": "Current schedule, boiler state, sensor readings",
-                    "payload": {"active_schedule": "List of schedule slots",
-                                "allow_on": "Current slot allow_on policy",
-                                "mqtt_thing_reports_on": "Boiler relay state value",
-                                "boiler_state_history": "Recent state changes",
-                                "monitoring_sensors": "Sensor name to current value map"}
-                },
-                "get_cfg_rules_reply": {
-                    "description": "Configured temp-based rules",
-                    "payload": "List of rule config objects"
-                },
-                "active_schedule_reply": {
-                    "description": "Today's schedule starting from current slot",
-                    "payload": [{"hour": "int", "minute": "int", "allow_on": "Always|Never|Rule", "request_on": "bool", "reason": "str"}]
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service description",
-                    "payload": "This object"
-                },
-            }
-        }
-
     def on_service_received_message(self, subtopic, payload):
         if subtopic.endswith('_reply'):
             return
@@ -163,9 +100,6 @@ class ZmwHeating(ZmwMqttService):
                     log.error("slot_toggle requires 'slot_nm' param, got: %s", payload)
                     return
                 self.schedule.active().toggle_slot_by_name(payload['slot_nm'], reason=payload.get("reason", "Set by MQTT"))
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply",
-                    self.get_mqtt_description())
             case _:
                 log.warning("Ignoring unknown message '%s'", subtopic)
 

@@ -169,112 +169,6 @@ class ZmwReolinkCams(ZmwMqttService):
     def _get_online_cam_aliases(self):
         return [alias for alias, cam in self.cams.items() if not cam.failed_to_connect()]
 
-    def _build_llm_grammar_values(self):
-        names = self._get_online_cam_aliases()
-        if names:
-            return {'cam_alias': names}
-        return {}
-
-    def _build_llm_context_extra(self):
-        names = self._get_online_cam_aliases()
-        if not names:
-            return ''
-        return "Cameras: " + ', '.join(names)
-
-    def get_mqtt_description(self):
-        return {
-            "description": "Multi-camera Reolink service with motion detection, doorbell events, recording, NVR. "\
-                           "Connects via webhook/ONVIF, broadcasts events over MQTT, expose snapshot/recording controls.",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Empty: talks to Reolink cameras over webhook/ONVIF and only publishes to its own topic.
-            "reads_mqtt_topic": [],
-            "writes_mqtt_topic": [],
-            "known_cameras": [
-                {"cam_alias": alias, "cam_host": cam.get_cam_host(),
-                 "is_doorbell": cam._is_doorbell_cam}
-                for alias, cam in self.cams.items()
-                if not cam.failed_to_connect()
-            ],
-            "llm_skip_commands": ["ls_cams"],
-            "llm_context_extra": self._build_llm_context_extra(),
-            "llm_grammar_values": self._build_llm_grammar_values(),
-            "commands": {
-                "snap": {
-                    "description": "Cam snapshot. Response on snap_reply",
-                    "params": {"cam_alias": "Camera name"}
-                },
-                "rec": {
-                    "description": "Start recording",
-                    "params": {"cam_alias": "Camera name", "secs": "Duration (seconds)"}
-                },
-                "ls_cams": {
-                    "description": "List all configured cams, and whether they are online. Response on ls_cams_reply",
-                    "params": {}
-                },
-                "get_mqtt_description": {
-                    "description": "Service description",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "snap_reply": {
-                    "description": "Snapshot ready",
-                    "payload": {"event": "snap_reply","cam_alias": "Cam name", "cam_host": "Cam IP (may change, use cam_alias)", "snap_path": "Local path to snapshot file"}
-                },
-                "on_doorbell_ring": {
-                    "description": "Doorbell button was pressed, sent before the snapshot is taken; "
-                                   "on_doorbell_ring_has_snapshot follows with it",
-                    "payload": {"event": "on_doorbell_ring", "cam_alias": "Cam name", "cam_host": "Cam IP (may change, use cam_alias)", "rtsp_urls": "Stream name (main, sub) -> RTSP URL with credentials; empty if unknown", "full_cam_msg": "Raw cam event"}
-                },
-                "on_doorbell_ring_has_snapshot": {
-                    "description": "Doorbell button was pressed, with a snapshot",
-                    "payload": {"event": "on_doorbell_ring_has_snapshot", "cam_alias": "Cam name", "cam_host": "Cam IP (may change, use cam_alias)", "snap_path": "Path to snapshot", "full_cam_msg": "Raw cam event"}
-                },
-                "on_motion_started": {
-                    "description": "Camera detected motion, sent before the snapshot is taken and the recording "
-                                   "starts; on_motion_detected follows with the snapshot",
-                    "payload": {"event": "on_motion_started", "cam_alias": "Cam name", "cam_host": "Cam IP (may change, use cam_alias)", "rtsp_urls": "Stream name (main, sub) -> RTSP URL with credentials; empty if unknown", "motion_level": "Motion confidence", "full_cam_msg": "Raw cam event"}
-                },
-                "on_motion_detected": {
-                    "description": "Camera detected motion, with a snapshot",
-                    "payload": {"event": "on_motion_detected", "cam_alias": "Cam name", "cam_host": "Cam IP (may change, use cam_alias)", "path_to_img": "Snapshot path", "motion_level": "Motion confidence", "full_cam_msg": "Raw cam event"}
-                },
-                "on_motion_cleared": {
-                    "description": "Motion cleared by camera",
-                    "payload": {"event": "on_motion_cleared", "cam_alias": "Cam name", "cam_host": "Cam IP (may change, use cam_alias)", "full_cam_msg": "Raw cam event"}
-                },
-                "on_motion_timeout": {
-                    "description": "Motion event timed out without camera reporting clear",
-                    "payload": {"event": "on_motion_timeout", "cam_alias": "Cam name", "cam_host": "Cam IP (may change, use cam_alias)", "timeout": "seconds"}
-                },
-                "on_new_recording": {
-                    "description": "New recording completed and is available",
-                    "payload": {"event": "on_new_recording", "cam_alias": "Cam name", "cam_host": "Cam IP (may change, use cam_alias)", "path": "Local path to recording file"}
-                },
-                "on_recording_failed": {
-                    "description": "Recording failed",
-                    "payload": {"event": "on_recording_failed", "cam_alias": "Cam name", "cam_host": "Cam IP (may change, use cam_alias)", "path": "Path of failed recording"}
-                },
-                "on_reencoding_ready": {
-                    "description": "Re-encoding of a recording completed",
-                    "payload": {"event": "on_reencoding_ready", "cam_alias": "Cam name", "cam_host": "Cam IP (may change, use cam_alias)", "orig_path": "Original recording path", "reencode_path": "Re-encoded file path"}
-                },
-                "on_reencoding_failed": {
-                    "description": "Re-encoding of a recording failed",
-                    "payload": {"event": "on_reencoding_failed", "cam_alias": "Cam name", "cam_host": "Cam IP (may change, use cam_alias)", "path": "Path of failed re-encode"}
-                },
-                "ls_cams_reply": {
-                    "description": "All configured cams, including offline ones",
-                    "payload": [{"cam_alias": "Cam name", "online": "bool"}]
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service description",
-                    "payload": {"commands": {}, "announcements": {}}
-                },
-            }
-        }
-
     def _get_snap_for_cam(self, cam_alias):
         """Get a new snapshot from specific camera"""
         if cam_alias not in self.cams:
@@ -306,6 +200,16 @@ class ZmwReolinkCams(ZmwMqttService):
             return jsonify({'status': 'ok', 'duration': secs, 'cam_alias': cam_alias})
         except ValueError:
             return jsonify({'error': 'Invalid secs parameter'}), 400
+
+    def get_runtime_state(self):
+        return {
+            "cameras": [
+                {"cam_alias": alias, "cam_host": cam.get_cam_host(), "is_doorbell": cam._is_doorbell_cam}
+                for alias, cam in self.cams.items()
+                if not cam.failed_to_connect()
+            ],
+            "cam_aliases": self._get_online_cam_aliases(),
+        }
 
     def stop(self):
         """Cleanup on shutdown"""
@@ -345,9 +249,6 @@ class ZmwReolinkCams(ZmwMqttService):
                 self.publish_own_svc_message("ls_cams_reply", [
                     {'cam_alias': alias, 'online': not cam.failed_to_connect()}
                     for alias, cam in self.cams.items()])
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply",
-                    self.get_mqtt_description())
             case _:
                 log.warning("Ignoring unknown message '%s'", subtopic)
 

@@ -64,11 +64,20 @@ See the ZmwDoorman README for details.
 
 #### `snap`
 
-Cam snapshot. Response published on_snap_ready
+Cam snapshot
 
 | Param | Description |
 |-------|-------------|
-| `cam_alias` | Camera name |
+| `cam_alias` | Camera name (one of: `runtime.cam_aliases`) |
+
+Reply on `snap_reply`: Snapshot ready
+
+| Field | Description |
+|-------|-------------|
+| `event` | snap_reply |
+| `cam_alias` | Cam name |
+| `cam_host` | Cam IP (may change, use cam_alias) |
+| `snap_path` | Local path to snapshot file |
 
 #### `rec`
 
@@ -76,39 +85,26 @@ Start recording
 
 | Param | Description |
 |-------|-------------|
-| `cam_alias` | Camera name |
+| `cam_alias` | Camera name (one of: `runtime.cam_aliases`) |
 | `secs` | Duration (seconds) |
 
 #### `ls_cams`
 
-List all configured cams, and whether they are online. Response on ls_cams_reply
+List all configured cams, and whether they are online
 
 _No parameters._
 
-#### `get_mqtt_description`
+Reply on `ls_cams_reply`: All configured cams, including offline ones
 
-Service description
-
-_No parameters._
+Payload: `[{'cam_alias': 'Cam name', 'online': 'bool'}]`
 
 ### Announcements
-
-#### `on_snap_ready`
-
-Snapshot ready
-
-| Param | Description |
-|-------|-------------|
-| `event` | on_snap_ready |
-| `cam_alias` | Cam name |
-| `cam_host` | Cam IP (may change, use cam_alias) |
-| `snap_path` | Local path to snapshot file |
 
 #### `on_doorbell_ring`
 
 Doorbell button was pressed, sent before the snapshot is taken; on_doorbell_ring_has_snapshot follows with it
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_doorbell_ring |
 | `cam_alias` | Cam name |
@@ -120,7 +116,7 @@ Doorbell button was pressed, sent before the snapshot is taken; on_doorbell_ring
 
 Doorbell button was pressed, with a snapshot
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_doorbell_ring_has_snapshot |
 | `cam_alias` | Cam name |
@@ -132,7 +128,7 @@ Doorbell button was pressed, with a snapshot
 
 Camera detected motion, sent before the snapshot is taken and the recording starts; on_motion_detected follows with the snapshot
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_motion_started |
 | `cam_alias` | Cam name |
@@ -145,7 +141,7 @@ Camera detected motion, sent before the snapshot is taken and the recording star
 
 Camera detected motion, with a snapshot
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_motion_detected |
 | `cam_alias` | Cam name |
@@ -158,7 +154,7 @@ Camera detected motion, with a snapshot
 
 Motion cleared by camera
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_motion_cleared |
 | `cam_alias` | Cam name |
@@ -169,7 +165,7 @@ Motion cleared by camera
 
 Motion event timed out without camera reporting clear
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_motion_timeout |
 | `cam_alias` | Cam name |
@@ -180,7 +176,7 @@ Motion event timed out without camera reporting clear
 
 New recording completed and is available
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_new_recording |
 | `cam_alias` | Cam name |
@@ -191,7 +187,7 @@ New recording completed and is available
 
 Recording failed
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_recording_failed |
 | `cam_alias` | Cam name |
@@ -202,7 +198,7 @@ Recording failed
 
 Re-encoding of a recording completed
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_reencoding_ready |
 | `cam_alias` | Cam name |
@@ -214,24 +210,9 @@ Re-encoding of a recording completed
 
 Re-encoding of a recording failed
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_reencoding_failed |
 | `cam_alias` | Cam name |
 | `cam_host` | Cam IP (may change, use cam_alias) |
 | `path` | Path of failed re-encode |
-
-#### `ls_cams_reply`
-
-All configured cams, including offline ones
-
-Payload: `[{'cam_alias': 'Cam name', 'online': 'bool'}]`
-
-#### `get_mqtt_description_reply`
-
-Service description
-
-| Param | Description |
-|-------|-------------|
-| `commands` | {} |
-| `announcements` | {} |

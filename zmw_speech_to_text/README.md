@@ -65,9 +65,13 @@ Transcribe audio. Answered with a transcription, or transcription_failed
 
 #### `get_history`
 
-Service history. Response on get_history_reply
+Service history
 
 _No parameters._
+
+Reply on `get_history_reply`: Transcription history, failures included (those have error instead of text)
+
+Payload: `[{'source': 'Who asked', 'req_id': "The request's req_id, or null", 'file': 'Path', 'text': 'Result', 'confidence': 'Confidence metrics', 'audio_s': 'Audio length (s)', 'transcribe_s': 'Transcription time (s)', 'error?': 'Why it failed'}]`
 
 ### Announcements
 
@@ -75,7 +79,7 @@ _No parameters._
 
 A transcription completed
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `source` | http|sms|mqtt, or the request's source |
 | `req_id` | The request's req_id, or null |
@@ -89,24 +93,9 @@ A transcription completed
 
 A transcribe request (or an SMS voice note, or an HTTP upload) couldn't be transcribed: path not allowed, no such file, or the audio couldn't be decoded. Not for audio with nothing understood: that's a transcription with empty text
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `source` | As in transcription |
 | `req_id` | As in transcription |
 | `file` | Path to file, or null if the request had none |
 | `error` | Why |
-
-#### `get_history_reply`
-
-Transcription history, failures included (those have error instead of text)
-
-Payload: `[{'source': 'Who asked', 'req_id': "The request's req_id, or null", 'file': 'Path', 'text': 'Result', 'confidence': 'Confidence metrics', 'audio_s': 'Audio length (s)', 'transcribe_s': 'Transcription time (s)', 'error?': 'Why it failed'}]`
-
-#### `get_mqtt_description_reply`
-
-Service description
-
-| Param | Description |
-|-------|-------------|
-| `commands` | {} |
-| `announcements` | {} |

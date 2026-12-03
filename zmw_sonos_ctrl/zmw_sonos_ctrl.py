@@ -69,113 +69,6 @@ class ZmwSonosCtrl(ZmwMqttService):
         """Speakers that stopped answering (dead, unplugged, or moved by DHCP) in the last minute."""
         return get_unreachable_speaker_alerts()
 
-    def _build_llm_grammar_values(self):
-        state = get_all_sonos_state()
-        speakers = state.get('speakers', [])
-        if speakers:
-            names = sorted(s['speaker_info']['zone_name'] for s in speakers)
-            return {'<speaker_name>': names}
-        return {}
-
-    def _build_llm_context_extra(self):
-        state = get_all_sonos_state()
-        speakers = state.get('speakers', [])
-        if not speakers:
-            return ''
-        names = sorted(s['speaker_info']['zone_name'] for s in speakers)
-        return "Speakers: " + ', '.join(names)
-
-    def get_mqtt_description(self):
-        return {
-            "description": "Manage Sonos speakers. Discover network, create groups, control group "\
-                           "(redirect Spotify to Sonos, playback: volume, track skip, play/pause). Commands apply to active group.",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Reads Spotify state announcements, writes playback commands back.
-            "reads_mqtt_topic": ["zmw_spotify"],
-            "writes_mqtt_topic": ["zmw_spotify"],
-            "sonos_state": get_all_sonos_state(),
-            "llm_skip_commands": ["ls_speakers", "get_runtime_state"],
-            "llm_context_extra": self._build_llm_context_extra(),
-            "llm_grammar_values": self._build_llm_grammar_values(),
-            "commands": {
-                "prev_track": {
-                    "description": "Prev track",
-                    "params": {}
-                },
-                "next_track": {
-                    "description": "Next track",
-                    "params": {}
-                },
-                "volume_up": {
-                    "description": "raise volume",
-                    "params": {"vol?": "Step percentage, default 5"}
-                },
-                "volume_down": {
-                    "description": "lower volume",
-                    "params": {"vol?": "Step percentage, default 5"}
-                },
-                "spotify_hijack": {
-                    "description": "Move Spotify playback to set of Sonos speakers",
-                    "params": {"<speaker_name>": {"vol?": "level (0-100)"}}
-                },
-                "spotify_hijack_or_toggle_play": {
-                    "description": "If playing, pause. If paused, resume. Otherwise, start a new Spotify hijack",
-                    "params": {"<speaker_name>": {"vol?": "level (0-100)"}}
-                },
-                "pause": {
-                    "description": "Pause playback on a set of speakers (and on any speaker grouped with them), if playing",
-                    "params": {"speakers": "List of speaker names"}
-                },
-                "stop_all": {
-                    "description": "Stop playback, destroy groups",
-                    "params": {}
-                },
-                "get_runtime_state": {
-                    "description": "Get Sonos network state. Response on get_runtime_state_reply",
-                    "params": {}
-                },
-                "ls_speakers": {
-                    "description": "List of speaker names. Response on ls_speakers_reply",
-                    "params": {}
-                },
-                "get_sonos_play_uris": {
-                    "description": "URIs playing on each speaker. Response on get_sonos_play_uris_reply",
-                    "params": {}
-                },
-                "get_spotify_context": {
-                    "description": "Get Spotify context/state. Response on get_spotify_context_reply",
-                    "params": {}
-                },
-                "get_mqtt_description": {
-                    "description": "Service description",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "get_runtime_state_reply": {
-                    "description": "Network state",
-                    "payload": {"speakers": "List of speaker state", "groups": "Map of coordinator name to member", "zones": "List of zone names", "age_secs": "Age of this state; if over 30, a refresh is running"}
-                },
-                "ls_speakers_reply": {
-                    "description": "speaker list",
-                    "payload": ["names"]
-                },
-                "get_sonos_play_uris_reply": {
-                    "description": "Currently playing",
-                    "payload": {"<speaker_name>": "URI"}
-                },
-                "get_spotify_context_reply": {
-                    "description": "Spotify info with context URI and current track",
-                    "payload": {"media_info": "dict", "error?": "Set if Spotify state is unavailable"}
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service description",
-                    "payload": {"commands": "...", "announcements": "..."}
-                },
-            }
-        }
-
     def _ws_spotify_hijack(self, ws):
         try:
             # Expected speakers_cfg = {"Baticocina": {"vol": 14}, "BatiDiscos": {"vol": 50}...}
@@ -324,6 +217,10 @@ class ZmwSonosCtrl(ZmwMqttService):
     def _prev_track(self):
         return self._on_coordinator('skip to previous track', lambda coord: coord.previous())
 
+    def get_runtime_state(self):
+        state = get_all_sonos_state()
+        return {**state, "speaker_names": sorted(s['speaker_info']['zone_name'] for s in state.get('speakers', []))}
+
     def on_service_received_message(self, subtopic, msg):
         if subtopic.endswith('_reply'):
             return
@@ -361,8 +258,7 @@ class ZmwSonosCtrl(ZmwMqttService):
                 log.info("MQTT request: stop all")
                 self._stop_all()
             case "get_runtime_state":
-                self.publish_own_svc_message("get_runtime_state_reply",
-                    get_all_sonos_state())
+                self.publish_own_svc_message("get_runtime_state_reply", self.get_runtime_state())
             case "ls_speakers":
                 self.publish_own_svc_message("ls_speakers_reply",
                     list(ls_speakers().keys()))
@@ -373,10 +269,6 @@ class ZmwSonosCtrl(ZmwMqttService):
                 ctx = self._get_spotify_context()
                 self.publish_own_svc_message("get_spotify_context_reply",
                     ctx if ctx is not None else {"error": _SPOTIFY_TIMEOUT_MSG})
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply",
-                    self.get_mqtt_description())
-
     def on_dep_published_message(self, svc_name, subtopic, msg):
         """Handle messages from dependent services."""
         if svc_name == "ZmwSpotify" and subtopic == "get_runtime_state_reply":

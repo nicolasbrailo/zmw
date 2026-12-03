@@ -1,0 +1,55 @@
+{
+  "description": "MQTT-Spotify control (play/pause, stop, volume, next, prev). Exposes playback state with track metadata",
+  "reads_mqtt_topic": [],
+  "writes_mqtt_topic": [],
+  "commands": {
+    "stop": {
+      "description": "Stop playback",
+      "params": {}
+    },
+    "toggle_play": {
+      "description": "Toggle play/pause",
+      "params": {}
+    },
+    "next_track": {
+      "description": "Goto next",
+      "params": {}
+    },
+    "prev_track": {
+      "description": "Goto prev",
+      "params": {}
+    },
+    "relative_jump_to_track": {
+      "description": "Skip/back N tracks",
+      "params": {
+        "value": {
+          "description": "Num of tracks to skip (positive=next, negative=back)"
+        }
+      }
+    },
+    "set_volume": {
+      "description": "Volume",
+      "params": {
+        "value": {
+          "description": "Level 0-100"
+        }
+      }
+    },
+    "get_runtime_state": {
+      "description": "Get state",
+      "params": {},
+      "reply": {
+        "description": "Player state as JSON",
+        "payload": {
+          "is_authenticated": "bool",
+          "is_playing": "bool",
+          "volume": "int or null",
+          "media_info?": "dict with title, artist, album_name, etc.",
+          "auth_error?": "why auth is broken (when not authenticated)",
+          "reauth_url": "url (when not authenticated)"
+        }
+      }
+    }
+  },
+  "announcements": {}
+}

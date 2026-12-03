@@ -72,55 +72,6 @@ class ZmwCatSnackDispenser(ZmwMqttService):
         log.info("Schedule saved. Service will restart automatically once changes are detected by the system...")
         return {'status': 'saved'}
 
-    def get_mqtt_description(self):
-        return {
-            "description": "Manages cat food dispenser. Handle alerts, schedule, ad-hoc feeding",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Reads: feeder state changes, /dispensecatsnacks command.
-            "reads_mqtt_topic": ["zigbee2mqtt", "zmw_sms"],
-            # Writes: dispense + config enforcement on the feeder, SMS notifications.
-            "writes_mqtt_topic": ["zigbee2mqtt", "zmw_sms"],
-            "commands": {
-                "feed_now": {
-                    "description": "Dispense food. Response on feed_now_reply",
-                    "params": {"source?": "What triggered request", "serving_size?": "Number of portions"}
-                },
-                "get_history": {
-                    "description": "Feeding history. Did the cat eat today? Response on get_history_reply",
-                    "params": {}
-                },
-                "get_schedule": {
-                    "description": "Current feeding schedule. Response on get_schedule_reply",
-                    "params": {}
-                },
-                "get_mqtt_description": {
-                    "description": "Service description",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "feed_now_reply": {
-                    "description": "Result of feed_now",
-                    "payload": {"status": "ok|error", "error": "(on failure) description"}
-                },
-                "get_history_reply": {
-                    "description": "Dispensing list",
-                    "payload": [{"dispense_event_id?": "int", "time_requested": "ISO timestamp",
-                                 "source": "schedule|SMS|WWW|...", "portions_dispensed?": "int",
-                                 "weight_dispensed?": "int", "unit_acknowledged": "bool", "error?": "string"}]
-                },
-                "get_schedule_reply": {
-                    "description": "Feeding schedule",
-                    "payload": [{"days": "everyday|workdays|weekend|mon|mon,tue|...", "hour": "0-23", "minute": "0-59", "serving_size": "int"}]
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service description",
-                    "payload": {}
-                },
-            }
-        }
-
     def get_service_alerts(self):
         if self._cat_feeder is None:
             return [f"No cat-feeder thing named {self._z2m_cat_feeder_name} found!"]
@@ -152,9 +103,6 @@ class ZmwCatSnackDispenser(ZmwMqttService):
             case "get_schedule":
                 self.publish_own_svc_message("get_schedule_reply",
                     self._dispense_tracking.get_schedule())
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply",
-                    self.get_mqtt_description())
             case _:
                 log.warning("Ignoring unknown message '%s'", subtopic)
 

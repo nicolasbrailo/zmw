@@ -315,11 +315,25 @@ Play an audio file on a homeboard, showing msg while it plays. Only for homeboar
 | `volume?` | Volume 0-100 (default: the device's, 40% on a Portal) |
 | `msg?` | Text being spoken, when the audio comes from a TTS request |
 
-#### `ls_audio_targets`
+#### `list`
 
-List the homeboards that can play audio. Response on ls_audio_targets_reply
+List all known homeboards and their state
 
 _No parameters._
+
+Reply on `list_reply`: Response to list
+
+Payload: `[{'id': 'homeboard_id', 'state': '...', 'device_state': '...', 'displayed_photo': '...', 'host_info': '...', 'doctor': '...'}]`
+
+#### `ls_audio_targets`
+
+List the homeboards that can play audio
+
+_No parameters._
+
+Reply on `ls_audio_targets_reply`: Response to ls_audio_targets
+
+Payload: `['homeboard_id', '...']`
 
 #### `doorbell_ring`
 
@@ -362,11 +376,5 @@ _No parameters._
 #### `audio_targets`
 
 The homeboards that can play audio (announce_audio), sent whenever that changes. A homeboard that goes offline is only dropped once it's been offline for a while, the next time the list is needed
-
-Payload: `['homeboard_id', '...']`
-
-#### `ls_audio_targets_reply`
-
-Response to ls_audio_targets
 
 Payload: `['homeboard_id', '...']`

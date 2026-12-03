@@ -60,76 +60,6 @@ class ZmwUnifiClientmon(ZmwMqttService):
         _sched.add_job(self._poll_clients, 'interval', seconds=self._poll_interval,
                        next_run_time=datetime.now())
 
-    def get_mqtt_description(self):
-        return {
-            "description": "Monitors UniFi network, announces when devices join/leave.",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Polls the UniFi controller; reads SMS commands (trust a device).
-            "reads_mqtt_topic": ["zmw_sms"],
-            # Writes: own topic, SMS warnings for unknown devices.
-            "writes_mqtt_topic": ["zmw_sms"],
-            "commands": {
-                "ls": {
-                    "description": "List currently connected interesting clients",
-                    "params": {}
-                },
-                "get_history": {
-                    "description": "Event history (joins/leaves)",
-                    "params": {}
-                },
-                "get_all_clients": {
-                    "description": "List all connected clients, not just interesting ones (eg to find a device's IP)",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "client_joined": {
-                    "description": "An interesting device connected to the network",
-                    "params": {
-                        "time": "ISO timestamp",
-                        "event": "joined",
-                        "hostname": "Device hostname",
-                        "mac": "MAC address",
-                        "ip": "IP address",
-                    }
-                },
-                "client_left": {
-                    "description": "An interesting device disconnected from the network",
-                    "params": {
-                        "time": "ISO timestamp",
-                        "event": "left",
-                        "hostname": "Device hostname",
-                        "mac": "MAC address",
-                        "ip": "Last known IP address",
-                    }
-                },
-                "ls_reply": {
-                    "description": "List of connected interesting clients",
-                    "payload": [{"hostname": "str", "mac": "str", "ip": "str"}]
-                },
-                "get_all_clients_reply": {
-                    "description": "List of all connected clients, as of the last poll",
-                    "payload": [{"hostname": "str", "mac": "str", "ip": "str"}]
-                },
-                "get_history_reply": {
-                    "description": "Event history",
-                    "payload": [{"time": "ISO timestamp", "event": "joined|left", "hostname": "str", "mac": "str", "ip": "str"}]
-                },
-                "user_home": {
-                    "description": "A known user arrived home (at least one device connected)",
-                    "payload": {"time": "ISO timestamp", "user": "User name", "device_hostname": "Device hostname or MAC"}
-                },
-                "user_away": {
-                    "description": "A known user left (all devices disconnected, after cooldown)",
-                    "payload": {"time": "ISO timestamp", "user": "User name", "device_hostname": "Device hostname or MAC"}
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service description",
-                },
-            }
-        }
-
     def _poll_clients(self):
         try:
             joined, left, _current = self._unifi.poll_changes(self._interesting)
@@ -258,9 +188,6 @@ class ZmwUnifiClientmon(ZmwMqttService):
             case "get_all_clients":
                 self.publish_own_svc_message("get_all_clients_reply",
                     list(self._unifi.all_clients.values()))
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply",
-                    self.get_mqtt_description())
             case _:
                 pass
 

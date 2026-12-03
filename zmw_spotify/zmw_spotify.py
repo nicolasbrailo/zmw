@@ -242,7 +242,7 @@ class ZmwSpotify(ZmwMqttService):
 
     def _serve_status_page(self):
         """Serve the service status page."""
-        state = self._get_runtime_state()
+        state = self.get_runtime_state()
 
         if not state['is_authenticated']:
             html = """
@@ -381,7 +381,7 @@ class ZmwSpotify(ZmwMqttService):
             'context': get_context(playback),
         }
 
-    def _get_runtime_state(self):
+    def get_runtime_state(self):
         """Get full player state, works even when not authenticated."""
         if self._spotipy is not None:
             try:
@@ -401,63 +401,6 @@ class ZmwSpotify(ZmwMqttService):
             'reauth_url': f"{self._public_url_base}/reauth",
             'volume': 0,
             'media_info': None,
-        }
-
-    def get_mqtt_description(self):
-        return {
-            "description": "MQTT-Spotify control (play/pause, stop, volume, next, prev). Exposes playback state with track metadata",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Empty: talks to the Spotify Web API and only publishes to its own topic.
-            "reads_mqtt_topic": [],
-            "writes_mqtt_topic": [],
-            "commands": {
-                "stop": {
-                    "description": "Stop playback",
-                    "params": {}
-                },
-                "toggle_play": {
-                    "description": "Toggle play/pause",
-                    "params": {}
-                },
-                "next_track": {
-                    "description": "Goto next",
-                    "params": {}
-                },
-                "prev_track": {
-                    "description": "Goto prev",
-                    "params": {}
-                },
-                "relative_jump_to_track": {
-                    "description": "Skip/back N tracks",
-                    "params": {"value": "Num of tracks to skip (positive=next, negative=back)"}
-                },
-                "set_volume": {
-                    "description": "Volume",
-                    "params": {"value": "Level 0-100"}
-                },
-                "get_runtime_state": {
-                    "description": "Get state. Response on get_runtime_state_reply",
-                    "params": {}
-                },
-                "get_mqtt_description": {
-                    "description": "MQTT API description. Response on get_mqtt_description_reply",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "get_runtime_state_reply": {
-                    "description": "Player state as JSON",
-                    "payload": {"is_authenticated": "bool", "is_playing": "bool", "volume": "int or null",
-                                "media_info?": "dict with title, artist, album_name, etc.",
-                                "auth_error?": "why auth is broken (when not authenticated)",
-                                "reauth_url": "url (when not authenticated)"}
-                },
-                "get_mqtt_description_reply": {
-                    "description": "MQTT API description",
-                    "payload": "The get_mqtt_description() dict itself"
-                },
-            }
         }
 
     def on_service_received_message(self, subtopic, payload):
@@ -491,9 +434,7 @@ class ZmwSpotify(ZmwMqttService):
                 log.info("Setting volume to %s", payload['value'])
                 self._with_spotify('set_volume', self._set_volume_pct, payload['value'])
             case "get_runtime_state":
-                self.publish_own_svc_message("get_runtime_state_reply", self._get_runtime_state())
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply", self.get_mqtt_description())
+                self.publish_own_svc_message("get_runtime_state_reply", self.get_runtime_state())
             case _:
                 # Ignore echo messages
                 pass

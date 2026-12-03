@@ -1,0 +1,89 @@
+{
+  "description": "Door+doorbell manager. Orchestrates door events from a Reolink camera and contact sensor. Plays the doorbell and door open chimes, sends photos over SMS (visitors at the door, with their face when ZmwVisitorDetect has one), manages door-open lights scene",
+  "reads_mqtt_topic": [
+    "zmw_reolink_cams",
+    "zmw_contactmon",
+    "zmw_sms",
+    "zmw_visitor_detect"
+  ],
+  "writes_mqtt_topic": [
+    "zmw_reolink_cams",
+    "zmw_contactmon",
+    "zmw_speaker_announce",
+    "zmw_sms"
+  ],
+  "commands": {
+    "get_stats": {
+      "description": "List of events: doorbell presses, motion, door open, visitors notified",
+      "params": {},
+      "reply": {
+        "description": "Door stats",
+        "payload": {
+          "doorbell_press_count_today": "int",
+          "motion_detection_count_today": "int",
+          "visitor_count_today": "int",
+          "last_snap": "filename or null",
+          "last_snap_time": "epoch or null",
+          "history": "list of event records",
+          "motion_in_progress": "bool",
+          "door_open_in_progress": "bool"
+        }
+      }
+    },
+    "skip_chimes": {
+      "description": "Temporarily disable/silence/mute the front door's chimes (and, relayed to ZmwContactmon, other contact sensors' chimes). Doorbell rings still play",
+      "params": {
+        "timeout?": {
+          "description": "Seconds to skip chimes (5 to 600; out of range values are clamped), defaults to chime_skip_secs"
+        }
+      }
+    },
+    "enable_chimes": {
+      "description": "Re-enable chimes immediately",
+      "params": {}
+    },
+    "get_chimes_state": {
+      "description": "Are the door chimes being skipped (muted)",
+      "params": {},
+      "reply": {
+        "description": "Chimes state",
+        "payload": {
+          "skipping_chimes": "bool",
+          "skipping_chimes_timeout_secs": "Seconds until chimes play again, or null"
+        }
+      }
+    }
+  },
+  "announcements": {
+    "on_doorbell_ring": {
+      "description": "Doorbell button pressed, sent at once; on_doorbell_pressed follows with a snapshot",
+      "payload": {
+        "rtsp_urls": "Stream name (main, sub) -> RTSP URL with credentials; empty if the camera didn't report any"
+      }
+    },
+    "on_doorbell_pressed": {
+      "description": "Doorbell button pressed, with a snapshot",
+      "payload": {
+        "snap_path?": "Path to camera snapshot"
+      }
+    },
+    "on_motion_detected": {
+      "description": "Motion detected by door camera",
+      "payload": {
+        "snap_path?": "Path to camera snapshot"
+      }
+    },
+    "on_motion_cleared": {
+      "description": "No motion at door (vacancy reported or timeout)",
+      "payload": {}
+    },
+    "on_door_opened": {
+      "description": "Door contact sensor reports open",
+      "payload": {}
+    },
+    "on_door_closed": {
+      "description": "Door contact sensor reports closed",
+      "payload": {}
+    }
+  }
+}

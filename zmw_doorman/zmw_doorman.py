@@ -67,88 +67,6 @@ class ZmwDoorman(ZmwMqttService):
         www.serve_url('/skip_chimes', self._door_chimes.skip, methods=['PUT'])
         www.serve_url('/enable_chimes', self._door_chimes.enable, methods=['PUT'])
 
-    def get_mqtt_description(self):
-        return {
-            "description": "Door+doorbell manager. Orchestrates door events from a Reolink camera and contact sensor. "\
-                           "Plays the doorbell and door open chimes, sends photos over SMS (visitors at the "\
-                           "door, with their face when ZmwVisitorDetect has one), manages door-open lights scene",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Reads: doorbell/motion/snap events, contact reports, SMS commands, people/faces at the door.
-            "reads_mqtt_topic": ["zmw_reolink_cams", "zmw_contactmon", "zmw_sms", "zmw_visitor_detect"],
-            # Writes: requests snaps/state, then pushes SMS notifications out.
-            "writes_mqtt_topic": ["zmw_reolink_cams", "zmw_contactmon",
-                                  "zmw_speaker_announce", "zmw_sms"],
-            "commands": {
-                "get_stats": {
-                    "description": "List of events: doorbell presses, motion, door open, visitors notified. Response on get_stats_reply",
-                    "params": {}
-                },
-                "skip_chimes": {
-                    "description": "Temporarily disable/silence/mute the front door's chimes (and, relayed to "
-                                   "ZmwContactmon, other contact sensors' chimes). Doorbell rings still play",
-                    "params": {"timeout?": "Seconds to skip chimes (5 to 600; out of range values are clamped), "
-                                           "defaults to chime_skip_secs"}
-                },
-                "enable_chimes": {
-                    "description": "Re-enable chimes immediately",
-                    "params": {}
-                },
-                "get_chimes_state": {
-                    "description": "Are the door chimes being skipped (muted). Response on get_chimes_state_reply",
-                    "params": {}
-                },
-                "get_mqtt_description": {
-                    "description": "Service description",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "on_doorbell_ring": {
-                    "description": "Doorbell button pressed, sent at once; on_doorbell_pressed follows with a snapshot",
-                    "payload": {"rtsp_urls": "Stream name (main, sub) -> RTSP URL with credentials; "
-                                             "empty if the camera didn't report any"}
-                },
-                "on_doorbell_pressed": {
-                    "description": "Doorbell button pressed, with a snapshot",
-                    "payload": {"snap_path?": "Path to camera snapshot"}
-                },
-                "on_motion_detected": {
-                    "description": "Motion detected by door camera",
-                    "payload": {"snap_path?": "Path to camera snapshot"}
-                },
-                "on_motion_cleared": {
-                    "description": "No motion at door (vacancy reported or timeout)",
-                    "payload": {}
-                },
-                "on_door_opened": {
-                    "description": "Door contact sensor reports open",
-                    "payload": {}
-                },
-                "on_door_closed": {
-                    "description": "Door contact sensor reports closed",
-                    "payload": {}
-                },
-                "get_stats_reply": {
-                    "description": "Door stats",
-                    "payload": {"doorbell_press_count_today": "int", "motion_detection_count_today": "int",
-                                "visitor_count_today": "int",
-                                "last_snap": "filename or null", "last_snap_time": "epoch or null",
-                                "history": "list of event records", "motion_in_progress": "bool",
-                                "door_open_in_progress": "bool"}
-                },
-                "get_chimes_state_reply": {
-                    "description": "Chimes state",
-                    "payload": {"skipping_chimes": "bool",
-                                "skipping_chimes_timeout_secs": "Seconds until chimes play again, or null"}
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service interface",
-                    "payload": {"commands": "...", "announcements": "..."}
-                },
-            }
-        }
-
     def on_service_received_message(self, subtopic, payload):
         # Ignore self-echo on reply topics and own announcements
         if subtopic.endswith('_reply'):
@@ -166,9 +84,6 @@ class ZmwDoorman(ZmwMqttService):
                 self._door_chimes.enable('MQTT')
             case "get_chimes_state":
                 self.publish_own_svc_message("get_chimes_state_reply", self._door_chimes.get_state())
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply",
-                    self.get_mqtt_description())
             case _:
                 log.error("Ignoring unknown MQTT command '%s'", subtopic)
 

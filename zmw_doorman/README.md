@@ -132,9 +132,22 @@ Registers a `/door_snap` command with ZmwSms (`door_snaps.py`). When invoked, re
 
 #### `get_stats`
 
-List of events: doorbell presses, motion, door open, visitors notified. Response on get_stats_reply
+List of events: doorbell presses, motion, door open, visitors notified
 
 _No parameters._
+
+Reply on `get_stats_reply`: Door stats
+
+| Field | Description |
+|-------|-------------|
+| `doorbell_press_count_today` | int |
+| `motion_detection_count_today` | int |
+| `visitor_count_today` | int |
+| `last_snap` | filename or null |
+| `last_snap_time` | epoch or null |
+| `history` | list of event records |
+| `motion_in_progress` | bool |
+| `door_open_in_progress` | bool |
 
 #### `skip_chimes`
 
@@ -152,15 +165,16 @@ _No parameters._
 
 #### `get_chimes_state`
 
-Are the door chimes being skipped (muted). Response on get_chimes_state_reply
+Are the door chimes being skipped (muted)
 
 _No parameters._
 
-#### `get_mqtt_description`
+Reply on `get_chimes_state_reply`: Chimes state
 
-Service description
-
-_No parameters._
+| Field | Description |
+|-------|-------------|
+| `skipping_chimes` | bool |
+| `skipping_chimes_timeout_secs` | Seconds until chimes play again, or null |
 
 ### Announcements
 
@@ -168,7 +182,7 @@ _No parameters._
 
 Doorbell button pressed, sent at once; on_doorbell_pressed follows with a snapshot
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `rtsp_urls` | Stream name (main, sub) -> RTSP URL with credentials; empty if the camera didn't report any |
 
@@ -176,7 +190,7 @@ Doorbell button pressed, sent at once; on_doorbell_pressed follows with a snapsh
 
 Doorbell button pressed, with a snapshot
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `snap_path?` | Path to camera snapshot |
 
@@ -184,7 +198,7 @@ Doorbell button pressed, with a snapshot
 
 Motion detected by door camera
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `snap_path?` | Path to camera snapshot |
 
@@ -199,36 +213,3 @@ Door contact sensor reports open
 #### `on_door_closed`
 
 Door contact sensor reports closed
-
-#### `get_stats_reply`
-
-Door stats
-
-| Param | Description |
-|-------|-------------|
-| `doorbell_press_count_today` | int |
-| `motion_detection_count_today` | int |
-| `visitor_count_today` | int |
-| `last_snap` | filename or null |
-| `last_snap_time` | epoch or null |
-| `history` | list of event records |
-| `motion_in_progress` | bool |
-| `door_open_in_progress` | bool |
-
-#### `get_chimes_state_reply`
-
-Chimes state
-
-| Param | Description |
-|-------|-------------|
-| `skipping_chimes` | bool |
-| `skipping_chimes_timeout_secs` | Seconds until chimes play again, or null |
-
-#### `get_mqtt_description_reply`
-
-Service interface
-
-| Param | Description |
-|-------|-------------|
-| `commands` | ... |
-| `announcements` | ... |

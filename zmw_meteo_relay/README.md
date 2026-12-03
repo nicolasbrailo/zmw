@@ -39,7 +39,7 @@ Caching relay for [Open-Meteo](https://open-meteo.com). Every weather client in 
 
 #### `get_weather`
 
-Get the weather report for a location (default location if lat/lon are omitted). Response on get_weather_reply
+Get the weather report for a location (default location if lat/lon are omitted)
 
 | Param | Description |
 |-------|-------------|
@@ -47,29 +47,9 @@ Get the weather report for a location (default location if lat/lon are omitted).
 | `lon?` | Longitude |
 | `client?` | Name of the requester, shown in the UI and echoed in the reply |
 
-#### `get_known_locations`
+Reply on `get_weather_reply`: Weather report. `weather` is the Open-Meteo response verbatim, or null if no data is available (see `error`)
 
-List known locations and their fetch status. Response on get_known_locations_reply
-
-_No parameters._
-
-### Announcements
-
-#### `weather_updated`
-
-A new report was fetched from Open-Meteo for a known location (periodic update, retry, or a new location). Subscribe to this instead of polling
-
-| Param | Description |
-|-------|-------------|
-| `location` | Known location: {id, lat, lon, is_default} |
-| `fetched_at` | When the report was fetched from Open-Meteo |
-| `weather` | Open-Meteo forecast response, verbatim |
-
-#### `get_weather_reply`
-
-Weather report. `weather` is the Open-Meteo response verbatim, or null if no data is available (see `error`)
-
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `lat` | Requested latitude (null for default) |
 | `lon` | Requested longitude (null for default) |
@@ -79,17 +59,24 @@ Weather report. `weather` is the Open-Meteo response verbatim, or null if no dat
 | `weather` | Open-Meteo forecast response |
 | `error?` | Set if no data is available |
 
-#### `get_known_locations_reply`
+#### `get_known_locations`
 
-Known locations
+List known locations and their fetch status
+
+_No parameters._
+
+Reply on `get_known_locations_reply`: Known locations
 
 Payload: `[{'id': 'Location id', 'lat': 'Latitude', 'lon': 'Longitude', 'is_default': 'True for the default location', 'fetched_at': 'Last good fetch', 'last_error': 'Last fetch error, null if healthy'}]`
 
-#### `get_mqtt_description_reply`
+### Announcements
 
-Service description
+#### `weather_updated`
 
-| Param | Description |
+A new report was fetched from Open-Meteo for a known location (periodic update, retry, or a new location). Subscribe to this instead of polling
+
+| Field | Description |
 |-------|-------------|
-| `commands` | {} |
-| `announcements` | {} |
+| `location` | Known location: {id, lat, lon, is_default} |
+| `fetched_at` | When the report was fetched from Open-Meteo |
+| `weather` | Open-Meteo forecast response, verbatim |

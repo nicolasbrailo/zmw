@@ -70,12 +70,19 @@ Events from it have `trigger: "injected"`; consumers may ignore them (ZmwDoorman
 
 #### `inject_clip`
 
-Test the pipeline end to end: play a recorded clip as if it were the camera's live stream. It's a real session: it fires events and feeds the identity store. Response on inject_clip_reply
+Test the pipeline end to end: play a recorded clip as if it were the camera's live stream. It's a real session: it fires events and feeds the identity store
 
 | Param | Description |
 |-------|-------------|
 | `cam_alias` | Camera to impersonate |
 | `path` | Absolute path to a clip on the server |
+
+Reply on `inject_clip_reply`: Response to inject_clip
+
+| Field | Description |
+|-------|-------------|
+| `session_id` | Session started, or null |
+| `error` | Why it wasn't started, or null |
 
 ### Announcements
 
@@ -83,7 +90,7 @@ Test the pipeline end to end: play a recorded clip as if it were the camera's li
 
 First person seen in a session (from the person detector, or from a face if that came first). Once per session: faceless people can't be told apart
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_person_detected |
 | `cam_alias` | Camera |
@@ -102,7 +109,7 @@ First person seen in a session (from the person detector, or from a face if that
 
 A face good enough to identify, of someone not known (yet). Once per person per session
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_face_detected |
 | `cam_alias` | Camera |
@@ -123,7 +130,7 @@ A face good enough to identify, of someone not known (yet). Once per person per 
 
 A known visitor's face. Once per visitor per session
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_face_identified |
 | `cam_alias` | Camera |
@@ -146,7 +153,7 @@ A known visitor's face. Once per visitor per session
 
 Discovery promoted a recurring unknown face to a visitor (after a session ends)
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `event` | on_new_frequent_visitor |
 | `cam_alias` | Camera |
@@ -159,12 +166,3 @@ Discovery promoted a recurring unknown face to a visitor (after a session ends)
 | `days` | Days seen on |
 | `face_crop_paths` | A few crops of this visitor |
 | `notify_img_path` | One of them, copied to notification_img_dir, or null |
-
-#### `inject_clip_reply`
-
-Response to inject_clip
-
-| Param | Description |
-|-------|-------------|
-| `session_id` | Session started, or null |
-| `error` | Why it wasn't started, or null |

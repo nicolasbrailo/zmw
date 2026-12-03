@@ -62,23 +62,41 @@ Every state change carries a human-readable reason. The web UI and SMS notificat
 
 ### Commands
 
-#### `svc_state`
+#### `get_runtime_state`
 
-Service state (schedule, boiler, sensors). Response on svc_state_reply
+Service state (schedule, boiler, sensors)
 
 _No parameters._
+
+Reply on `get_runtime_state_reply`: Current schedule, boiler state, sensor readings
+
+| Field | Description |
+|-------|-------------|
+| `active_schedule` | List of schedule slots |
+| `allow_on` | Current slot allow_on policy |
+| `mqtt_thing_reports_on` | Boiler relay state value |
+| `boiler_state_history` | Recent state changes |
+| `monitoring_sensors` | Sensor name to current value map |
 
 #### `get_cfg_rules`
 
-Get heating rules. Response on get_cfg_rules_reply
+Get heating rules
 
 _No parameters._
+
+Reply on `get_cfg_rules_reply`: Configured temp-based rules
+
+List of rule config objects
 
 #### `active_schedule`
 
-Request today's schedule. Response on active_schedule_reply
+Request today's schedule
 
 _No parameters._
+
+Reply on `active_schedule_reply`: Today's schedule starting from current slot
+
+Payload: `[{'hour': 'int', 'minute': 'int', 'allow_on': 'Always|Never|Rule', 'request_on': 'bool', 'reason': 'str'}]`
 
 #### `boost`
 
@@ -102,41 +120,3 @@ Toggle a schedule slot on/off by time name
 |-------|-------------|
 | `slot_nm` | Slot time in HH:MM format |
 | `reason?` | Reason to turn on/off |
-
-#### `get_mqtt_description`
-
-Service description
-
-_No parameters._
-
-### Announcements
-
-#### `svc_state_reply`
-
-Current schedule, boiler state, sensor readings
-
-| Param | Description |
-|-------|-------------|
-| `active_schedule` | List of schedule slots |
-| `allow_on` | Current slot allow_on policy |
-| `mqtt_thing_reports_on` | Boiler relay state value |
-| `boiler_state_history` | Recent state changes |
-| `monitoring_sensors` | Sensor name to current value map |
-
-#### `get_cfg_rules_reply`
-
-Configured temp-based rules
-
-List of rule config objects
-
-#### `active_schedule_reply`
-
-Today's schedule starting from current slot
-
-Payload: `[{'hour': 'int', 'minute': 'int', 'allow_on': 'Always|Never|Rule', 'request_on': 'bool', 'reason': 'str'}]`
-
-#### `get_mqtt_description_reply`
-
-Service description
-
-This object

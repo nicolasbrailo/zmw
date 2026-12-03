@@ -48,51 +48,6 @@ class ZmwTextToSpeech(ZmwMqttService):
         self._outputs = PathAllowlist({'allowed_paths': [self._tts.output_dir]}, 'tts_download')
         www.serve_url('/tts_download/<filename>', self._on_http_download)
 
-    def get_mqtt_description(self):
-        return {
-            "description": "Text-to-speech service. Receives text via MQTT, generates mp3, publishes path back.",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Empty: generates audio from text on its own topic; other services push to it.
-            "reads_mqtt_topic": [],
-            "writes_mqtt_topic": [],
-            "commands": {
-                "tts": {
-                    "description": "Generate speech from text",
-                    "params": {
-                        "text": "Text to synthesize",
-                        "language?": "Language or locale code (e.g. en, en_US, es). Defaults to config.",
-                        "speaker?": "Voice ID (e.g. en_GB-cori-medium). Overrides language.",
-                        "fuzzy?": "If true, paraphrase text using the voice's personality before synthesis. Requires a personality configured for the resolved voice.",
-                    }
-                },
-                "get_voices": {
-                    "description": "List available voices. Response on get_voices_reply",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "tts_reply": {
-                    "description": "A synthesis completed",
-                    "payload": {
-                        "text": "Text that was synthesized (may be paraphrased if fuzzy)",
-                        "original_text": "Original input text before paraphrasing",
-                        "voice_id": "Voice used",
-                        "mp3_path": "Path to generated mp3 file",
-                        "fuzzy": "Whether fuzzy paraphrasing was applied",
-                    }
-                },
-                "get_voices_reply": {
-                    "description": "Available voices",
-                    "payload": [{"voice_id": "ID", "name": "Name", "locale": "Locale", "lang": "Lang", "quality": "Quality"}]
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service description",
-                    "payload": {"commands": {}, "announcements": {}}
-                },
-            }
-        }
-
     def on_service_received_message(self, subtopic, payload):
         if subtopic.endswith('_reply'):
             return
@@ -101,9 +56,6 @@ class ZmwTextToSpeech(ZmwMqttService):
                 self._on_mqtt_synthesize(payload)
             case "get_voices":
                 self.publish_own_svc_message("get_voices_reply", self._tts.get_voices())
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply",
-                    self.get_mqtt_description())
             case _:
                 log.warning("Ignoring unknown message '%s'", subtopic)
 

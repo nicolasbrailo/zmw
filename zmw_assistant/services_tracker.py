@@ -3,7 +3,6 @@ import re
 import threading
 
 from zzmw_lib.logs import build_logger
-from zzmw_lib.svc_description import normalize
 log = build_logger("ZmwAssistantSvcTracker")
 
 _RUNTIME_REF_PREFIX = 'runtime.'
@@ -11,13 +10,8 @@ _RUNTIME_REF_PREFIX = 'runtime.'
 
 _SKIP_SERVICES = {'ZmwDoorman', 'ZmwShellyPlug', 'ZmwSpeechToText', 'ZmwTelegram', 'ZmwWhatsapp', 'ZmwSms'}
 
-_REPLY_TOPIC_RE = re.compile(r'\s*\.?\s*Response\s+(published\s+)?on\s+\S+\s*$', re.IGNORECASE)
-def _strip_reply_suffix(description):
-    """Strip 'Response on X_reply' / 'Response published on X' suffixes."""
-    return _REPLY_TOPIC_RE.sub('', description)
-
 def _resolve_param_values(param, iface):
-    """Valid values for a (normalized) param, or None if any value goes. Values may come from the
+    """Valid values for a param, or None if any value goes. Values may come from the
     service's runtime state, as 'runtime.<key>'."""
     values = param.get('values')
     if isinstance(values, str) and values.startswith(_RUNTIME_REF_PREFIX):
@@ -26,8 +20,22 @@ def _resolve_param_values(param, iface):
         return values
     return None
 
+def _render_assistant_context(iface):
+    """Lines for the runtime state keys a service lists in assistant_context: a list renders as
+    'key: a, b', a dict of lists as 'key: name (a, b); name2 (c)'."""
+    lines = []
+    for ref in iface.get('assistant_context', []):
+        key = ref[len(_RUNTIME_REF_PREFIX):]
+        value = iface['runtime_state'][key]
+        if isinstance(value, dict):
+            value = [f"{name} ({', '.join(items)})" for name, items in value.items()]
+            lines.append(f"{key}: " + '; '.join(value))
+        else:
+            lines.append(f"{key}: " + ', '.join(value))
+    return lines
+
 def _assistant_commands(iface):
-    """(name, cmd) for every command of a (normalized) interface that the assistant may use."""
+    """(name, cmd) for every command of an interface that the assistant may use."""
     return [(name, cmd) for name, cmd in sorted(iface['commands'].items())
             if not cmd.get('assistant_ignore', False)]
 
@@ -35,23 +43,22 @@ def compact_ifaces_for_llm(svcs_ifaces):
     """Compact service interface descriptions into a short text format for LLM context.
 
     Strips announcements, reply schemas, and metadata. Keeps only service descriptions,
-    commands with their parameters, and the values params take from the runtime state."""
+    commands with their parameters, the values params take from the runtime state, and
+    the runtime state the service lists in assistant_context."""
     lines = []
     for svc_name, iface in sorted(svcs_ifaces.items()):
         if svc_name in _SKIP_SERVICES:
             continue
         lines.append(f"## {svc_name}")
-        if iface.get('description'):
-            lines.append(iface['description'])
-        if iface.get('llm_context_extra'):
-            lines.append(iface['llm_context_extra'])
+        lines.append(iface['description'])
+        lines += _render_assistant_context(iface)
         commands = _assistant_commands(iface)
         runtime_values = {}
         if commands:
             lines.append("Commands:")
             for cmd_name, cmd in commands:
                 params = cmd['params']
-                desc = _strip_reply_suffix(cmd.get('description', ''))
+                desc = cmd['description']
                 param_names = [p.rstrip('?') for p in params if p != '?']
                 if param_names:
                     params_str = ', '.join(param_names)
@@ -76,12 +83,11 @@ def _gbnf_lit(text):
 
 
 def _get_params(params):
-    """Classify (normalized) params into required and optional lists (names with '?' stripped)."""
+    """Classify params into required and optional lists (names with '?' stripped)."""
     required = []
     optional = []
     for p_name, param in params.items():
-        is_optional = (p_name.endswith('?')
-                       or '(optional)' in param['description'].lower())
+        is_optional = p_name.endswith('?')
         clean_name = p_name.rstrip('?')
         if is_optional:
             optional.append(clean_name)
@@ -199,7 +205,7 @@ class ServicesTracker:
         with self._ifaces_lock:
             svc_name = iface["meta"]["name"]
             log.info("Received interface definition for %s", svc_name)
-            self._svcs_ifaces[svc_name] = normalize(iface)
+            self._svcs_ifaces[svc_name] = iface
 
     def rediscover_all(self):
         """Re-request interface definitions from all known services."""

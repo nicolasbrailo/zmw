@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Update each zmw_* service's README.md with an MQTT section generated from its self description.
 
-Reads the service's svc_meta.json. Services without one build their description in code: for
-those, parses the service's main .py file using ast and extracts the dict literal returned by
-get_mqtt_description(). Either way, formats it as markdown, and appends/replaces the ## MQTT section in the
+Reads the service's svc_meta.json, formats it as markdown, and appends/replaces the ## MQTT section in the
 service's README.md.
 
 Usage:
@@ -19,110 +17,7 @@ MQTT_SECTION_HEADER = "## MQTT"
 
 # svc_description only needs the stdlib, so it's importable without the services' deps
 sys.path.insert(0, os.path.join(PROJECT_DIR, "zzmw_lib"))
-from zzmw_lib.svc_description import load_svc_meta, normalize  # pylint: disable=wrong-import-position
-
-
-def _module_constants(tree):
-    """Module-level `NAME = <literal>` assignments, so comprehensions over them can be evaluated."""
-    consts = {}
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            try:
-                consts[node.targets[0].id] = ast.literal_eval(node.value)
-            except ValueError:
-                pass
-    return consts
-
-
-class _ReplaceNonLiterals(ast.NodeTransformer):
-    """Replace non-literal expressions (calls, comprehensions, etc.) with their value when it can be
-    computed from module-level constants, or with None otherwise, so ast.literal_eval can handle the rest."""
-
-    def __init__(self, consts):
-        self._consts = consts
-
-    def _try_eval(self, node):
-        try:
-            expr = ast.fix_missing_locations(ast.Expression(body=node))
-            value = eval(compile(expr, "<mqtt_description>", "eval"), {"__builtins__": {}, **self._consts})
-        except Exception:  # pylint: disable=broad-except
-            value = None
-        return ast.copy_location(ast.Constant(value=value), node)
-
-    visit_Call = _try_eval
-    visit_ListComp = _try_eval
-    visit_DictComp = _try_eval
-    visit_SetComp = _try_eval
-    visit_GeneratorExp = _try_eval
-
-    def visit_Dict(self, node):
-        """Expand `**spread` entries (key is None) when the spread resolved to a dict; drop them otherwise."""
-        self.generic_visit(node)
-        keys, values = [], []
-        for k, v in zip(node.keys, node.values):
-            if k is not None:
-                keys.append(k)
-                values.append(v)
-            elif isinstance(v, ast.Constant) and isinstance(v.value, dict):
-                for sk, sv in v.value.items():
-                    keys.append(ast.copy_location(ast.Constant(value=sk), v))
-                    values.append(ast.copy_location(ast.Constant(value=sv), v))
-        node.keys, node.values = keys, values
-        return node
-
-    def visit_JoinedStr(self, node):
-        """Render f-strings as plain strings, keeping placeholders as `{expr}`."""
-        parts = []
-        for v in node.values:
-            if isinstance(v, ast.Constant):
-                parts.append(str(v.value))
-            else:
-                parts.append("{" + ast.unparse(v.value) + "}")
-        return ast.copy_location(ast.Constant(value="".join(parts)), node)
-
-
-def extract_mqtt_description(py_path):
-    """Parse a .py file and extract the dict literal from get_mqtt_description()."""
-    with open(py_path) as f:
-        tree = ast.parse(f.read(), filename=py_path)
-
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.FunctionDef) or node.name != 'get_mqtt_description':
-            continue
-        for child in ast.walk(node):
-            if isinstance(child, ast.Return) and child.value is not None:
-                cleaned = _ReplaceNonLiterals(_module_constants(tree)).visit(child.value)
-                try:
-                    return ast.literal_eval(cleaned)
-                except ValueError as e:
-                    # Find the non-literal nodes to help diagnose the issue
-                    bad_nodes = []
-                    for n in ast.walk(cleaned):
-                        if isinstance(n, ast.Call):
-                            bad_nodes.append(f"line {n.lineno}: call to {ast.unparse(n.func)}()")
-                        elif isinstance(n, (ast.Name, ast.Attribute)) and not isinstance(
-                                getattr(n, '_parent', None), ast.Call):
-                            bad_nodes.append(f"line {n.lineno}: variable ref {ast.unparse(n)}")
-                    detail = "; ".join(bad_nodes[:5]) if bad_nodes else "unknown non-literal"
-                    raise ValueError(
-                        f"{py_path}: can't literal_eval get_mqtt_description() return value: "
-                        f"{e} — non-literal expressions found: {detail}"
-                    ) from e
-
-    return None
-
-
-def load_mqtt_description(svc_dir):
-    """The service's description in svc_meta.json format, or None if it has none."""
-    desc = load_svc_meta(svc_dir)
-    if desc is None:
-        py_path = os.path.join(svc_dir, f"{os.path.basename(svc_dir)}.py")
-        desc = extract_mqtt_description(py_path)
-        if desc is None:
-            return None
-        # Values the service computes at runtime can't be read from its source, and come back as None
-        desc = {k: v for k, v in desc.items() if v is not None}
-    return normalize(desc)
+from zzmw_lib.svc_description import load_svc_meta  # pylint: disable=wrong-import-position
 
 
 def format_payload_table(payload):
@@ -141,7 +36,7 @@ def format_payload_table(payload):
 
 
 def format_params_table(params):
-    """Format (normalized) command params as a markdown table."""
+    """Format command params as a markdown table."""
     if not params:
         return "_No parameters._\n"
     lines = ["| Param | Description |", "|-------|-------------|"]
@@ -157,7 +52,7 @@ def format_params_table(params):
 
 
 def format_mqtt_section(svc_topic, desc):
-    """Format a (normalized) description as a markdown section."""
+    """Format an svc_meta.json description as a markdown section."""
     lines = [MQTT_SECTION_HEADER, "", f"**Topic:** `{svc_topic}`", ""]
 
     commands = desc["commands"]
@@ -254,9 +149,9 @@ def process_service(svc_dir):
         print(f"  SKIP {svc_name}: no README.md")
         return False
 
-    desc = load_mqtt_description(svc_dir)
+    desc = load_svc_meta(svc_dir)
     if desc is None:
-        print(f"  SKIP {svc_name}: no svc_meta.json or get_mqtt_description()")
+        print(f"  SKIP {svc_name}: no svc_meta.json")
         return False
 
     topic = get_svc_topic(py_path)

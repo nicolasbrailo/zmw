@@ -64,9 +64,13 @@ Replies go back over SMS, to the backend the command came from (`in_reply_to`; `
 
 #### `ls`
 
-List speakers (Sonos and homeboards that can play audio). Response on ls_reply
+List speakers (Sonos and homeboards that can play audio)
 
 _No parameters._
+
+Reply on `ls_reply`: List of speaker names: Sonos speakers, then homeboard ids
+
+Payload: `['speaker_name_1', 'speaker_name_2']`
 
 #### `tts`
 
@@ -80,40 +84,30 @@ Say a message out loud on speakers (text-to-speech). Use for announcements and n
 | `fuzzy?` | Paraphrase text using voice personality before synthesis (default: true) |
 | `speakers?` | List of speaker names, Sonos or homeboard (see ls). Default: all speakers |
 
-#### `announcement_history`
+Reply on `tts_reply`: Published when a TTS announcement completes. Contains generated asset paths
 
-Get service history. Response on announcement_history_reply
-
-_No parameters._
-
-#### `get_mqtt_description`
-
-Service definition
-
-_No parameters._
-
-### Announcements
-
-#### `ls_reply`
-
-List of speaker names: Sonos speakers, then homeboard ids
-
-Payload: `['speaker_name_1', 'speaker_name_2']`
-
-#### `tts_reply`
-
-Published when a TTS announcement completes. Contains generated asset paths
-
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `local_path` | Filename generated TTS audio |
 | `uri` | Public URL where TTS audio is served |
+
+#### `announcement_history`
+
+Get service history
+
+_No parameters._
+
+Reply on `announcement_history_reply`: Announcement history
+
+Payload: `[{'timestamp': 'ISO timestamp', 'source': 'Who requested it: mqtt, http, sms_user or sms_bot', 'phrase?': 'Text', 'lang': 'Requested language or voice', 'voice': 'Voice used (ZMW TTS voice_id, or google_tts:<lang>); null if not TTS', 'volume': 'Volume', 'uri': 'Asset URI'}]`
+
+### Announcements
 
 #### `announcement_in_progress`
 
 Published when a spoken (TTS) announcement starts playing on the speakers. Lets other services mirror the announced text, on the same speakers
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `msg` | The text being announced |
 | `speakers` | Requested speaker names, Sonos or homeboard (null: all speakers) |
@@ -122,21 +116,9 @@ Published when a spoken (TTS) announcement starts playing on the speakers. Lets 
 
 Published whenever the speakers are asked to play a sound (TTS, user recording or asset)
 
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `uri` | URL of the audio being played |
 | `volume` | Requested volume 0-100 (null: speaker default) |
 | `speakers` | List of target speaker names, Sonos or homeboard (null: all speakers) |
 | `msg?` | Original text of the TTS request; absent for recordings and assets |
-
-#### `announcement_history_reply`
-
-Announcement history
-
-Payload: `[{'timestamp': 'ISO timestamp', 'source': 'Who requested it: mqtt, http, sms_user or sms_bot', 'phrase?': 'Text', 'lang': 'Requested language or voice', 'voice': 'Voice used (ZMW TTS voice_id, or google_tts:<lang>); null if not TTS', 'volume': 'Volume', 'uri': 'Asset URI'}]`
-
-#### `get_mqtt_description_reply`
-
-Service description
-
-(this object)

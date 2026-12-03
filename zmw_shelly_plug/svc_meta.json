@@ -1,0 +1,45 @@
+{
+  "description": "Monitors Shelly smart plugs, broadcast on MQTT power/energy stats.",
+  "reads_mqtt_topic": [],
+  "writes_mqtt_topic": [],
+  "commands": {
+    "ls_devs": {
+      "description": "List of devices",
+      "params": {},
+      "reply": {
+        "description": "List of devices",
+        "payload": [
+          "device_name_1",
+          "device_name_2"
+        ]
+      }
+    },
+    "all_stats": {
+      "description": "Last stats for all devices",
+      "params": {},
+      "reply": {
+        "description": "Map of device name to stats object",
+        "payload": "See `<device_name>/stats`"
+      }
+    }
+  },
+  "announcements": {
+    "<device_name>/stats": {
+      "description": "Periodically published stats for each online Shelly plug with a known name",
+      "payload": {
+        "device_name": "Name",
+        "powered_on": "Switch is on",
+        "active_power_watts": "Power draw in watts",
+        "voltage_volts": "Voltage",
+        "current_amps": "Amperage",
+        "temperature_c": "Device temperature",
+        "lifetime_energy_use_watt_hour": "Total energy usage in Wh",
+        "last_minute_energy_use_watt_hour": "Energy used in the last minute in Wh",
+        "device_current_time": "Device local time",
+        "device_uptime": "Device uptime in seconds",
+        "device_ip": "Device WiFi IP address",
+        "online": "Whether the device is reachable"
+      }
+    }
+  }
+}

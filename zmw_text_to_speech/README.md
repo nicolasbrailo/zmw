@@ -87,19 +87,9 @@ Generate speech from text
 | `speaker?` | Voice ID (e.g. en_GB-cori-medium). Overrides language. |
 | `fuzzy?` | If true, paraphrase text using the voice's personality before synthesis. Requires a personality configured for the resolved voice. |
 
-#### `get_voices`
+Reply on `tts_reply`: A synthesis completed
 
-List available voices. Response on get_voices_reply
-
-_No parameters._
-
-### Announcements
-
-#### `tts_reply`
-
-A synthesis completed
-
-| Param | Description |
+| Field | Description |
 |-------|-------------|
 | `text` | Text that was synthesized (may be paraphrased if fuzzy) |
 | `original_text` | Original input text before paraphrasing |
@@ -107,17 +97,12 @@ A synthesis completed
 | `mp3_path` | Path to generated mp3 file |
 | `fuzzy` | Whether fuzzy paraphrasing was applied |
 
-#### `get_voices_reply`
+#### `get_voices`
 
-Available voices
+List available voices
+
+_No parameters._
+
+Reply on `get_voices_reply`: Available voices
 
 Payload: `[{'voice_id': 'ID', 'name': 'Name', 'locale': 'Locale', 'lang': 'Lang', 'quality': 'Quality'}]`
-
-#### `get_mqtt_description_reply`
-
-Service description
-
-| Param | Description |
-|-------|-------------|
-| `commands` | {} |
-| `announcements` | {} |

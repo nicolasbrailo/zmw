@@ -96,58 +96,6 @@ class ZmwMeteoRelay(ZmwMqttService):
 
         self._cache.start()
 
-    def get_mqtt_description(self):
-        return {
-            "description": "Caching relay for Open-Meteo forecasts. Clients ask for the default location or a "
-                           "lat/lon; nearby requests share one cached report, refreshed periodically. Replies carry the Open-Meteo response verbatim.",
-            "meta": self.get_service_meta(),
-            "reads_mqtt_topic": [],
-            "writes_mqtt_topic": [],
-            "commands": {
-                "get_weather": {
-                    "description": "Get the weather report for a location (default location if lat/lon are "
-                                   "omitted). Response on get_weather_reply",
-                    "params": {"lat?": "Latitude", "lon?": "Longitude",
-                               "client?": "Name of the requester, shown in the UI and echoed in the reply"},
-                },
-                "get_known_locations": {
-                    "description": "List known locations and their fetch status. Response on "
-                                   "get_known_locations_reply",
-                    "params": {},
-                },
-            },
-            "announcements": {
-                "weather_updated": {
-                    "description": "A new report was fetched from Open-Meteo for a known location (periodic "
-                                   "update, retry, or a new location). Subscribe to this instead of polling",
-                    "payload": {"location": "Known location: {id, lat, lon, is_default}",
-                                "fetched_at": "When the report was fetched from Open-Meteo",
-                                "weather": "Open-Meteo forecast response, verbatim"},
-                },
-                "get_weather_reply": {
-                    "description": "Weather report. `weather` is the Open-Meteo response verbatim, or null if no "
-                                   "data is available (see `error`)",
-                    "payload": {"lat": "Requested latitude (null for default)",
-                                "lon": "Requested longitude (null for default)",
-                                "client": "Echo of the requester's client name",
-                                "location": "Known location serving the request: {id, lat, lon, is_default}",
-                                "fetched_at": "When the report was fetched from Open-Meteo",
-                                "weather": "Open-Meteo forecast response",
-                                "error?": "Set if no data is available"},
-                },
-                "get_known_locations_reply": {
-                    "description": "Known locations",
-                    "payload": [{"id": "Location id", "lat": "Latitude", "lon": "Longitude",
-                                 "is_default": "True for the default location", "fetched_at": "Last good fetch",
-                                 "last_error": "Last fetch error, null if healthy"}],
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service description",
-                    "payload": {"commands": {}, "announcements": {}}
-                },
-            }
-        }
-
     # ---- HTTP ----
 
     def _http_weather_default(self):
@@ -209,8 +157,6 @@ class ZmwMeteoRelay(ZmwMqttService):
             case "weather_updated":
                 # Self-echo of our own announcement
                 pass
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply", self.get_mqtt_description())
             case _:
                 log.warning("Ignoring unknown message '%s'", subtopic)
 

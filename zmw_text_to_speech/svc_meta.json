@@ -1,0 +1,51 @@
+{
+  "description": "Text-to-speech service. Receives text via MQTT, generates mp3, publishes path back.",
+  "reads_mqtt_topic": [],
+  "writes_mqtt_topic": [],
+  "commands": {
+    "tts": {
+      "description": "Generate speech from text",
+      "params": {
+        "text": {
+          "description": "Text to synthesize"
+        },
+        "language?": {
+          "description": "Language or locale code (e.g. en, en_US, es). Defaults to config."
+        },
+        "speaker?": {
+          "description": "Voice ID (e.g. en_GB-cori-medium). Overrides language."
+        },
+        "fuzzy?": {
+          "description": "If true, paraphrase text using the voice's personality before synthesis. Requires a personality configured for the resolved voice."
+        }
+      },
+      "reply": {
+        "description": "A synthesis completed",
+        "payload": {
+          "text": "Text that was synthesized (may be paraphrased if fuzzy)",
+          "original_text": "Original input text before paraphrasing",
+          "voice_id": "Voice used",
+          "mp3_path": "Path to generated mp3 file",
+          "fuzzy": "Whether fuzzy paraphrasing was applied"
+        }
+      }
+    },
+    "get_voices": {
+      "description": "List available voices",
+      "params": {},
+      "reply": {
+        "description": "Available voices",
+        "payload": [
+          {
+            "voice_id": "ID",
+            "name": "Name",
+            "locale": "Locale",
+            "lang": "Lang",
+            "quality": "Quality"
+          }
+        ]
+      }
+    }
+  },
+  "announcements": {}
+}
