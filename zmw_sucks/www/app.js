@@ -277,6 +277,7 @@ class ZmwSucks extends React.Component {
         {this.renderLifetime(r.lifetime, r.battery)}
         <button onClick={() => this.sendCommand('start', r.alias)}>Start</button>
         <button onClick={() => this.sendCommand('pause', r.alias)}>Pause</button>
+        <button onClick={() => this.sendCommand('stop', r.alias)}>Stop</button>
         <button onClick={() => this.sendCommand('dock', r.alias)}>Dock</button>
         <button onClick={() => this.sendCommand('find', r.alias)}>Find</button>
         <p><small><a href={rawStateUrl} target="_blank" rel="noreferrer">Raw state (debug)</a></small></p>

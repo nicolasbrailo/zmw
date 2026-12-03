@@ -15,14 +15,6 @@ from run_history import RunHistory, RESULTS
 
 log = build_logger("ZmwSucks")
 
-# Commands exposed over MQTT and www. All take a robot alias, and reply on <cmd>_reply
-_COMMANDS = {
-    "start": "Start cleaning (or resume, if paused)",
-    "pause": "Pause cleaning",
-    "dock": "Stop cleaning, and go back to the dock",
-    "find": "Play the locate chime, without moving",
-}
-
 # A robot that can't be reached for this long raises a service alert
 _DISCONNECTED_ALERT_SECS = 30 * 60
 
@@ -63,9 +55,11 @@ class ZmwSucks(ZmwMqttService):
         www.register_www_dir(www_path)
         www.serve_url('/get_state', self._get_state)
         www.serve_url('/get_history', self._history.get)
-        for cmd in _COMMANDS:
-            www.serve_url(f'/{cmd}/<alias>', lambda alias, cmd=cmd: self._send_command(cmd, alias),
-                          methods=['PUT'])
+        www.serve_url('/start/<alias>', lambda alias: self._send_command("start", alias), methods=['PUT'])
+        www.serve_url('/pause/<alias>', lambda alias: self._send_command("pause", alias), methods=['PUT'])
+        www.serve_url('/stop/<alias>', lambda alias: self._send_command("stop", alias), methods=['PUT'])
+        www.serve_url('/dock/<alias>', lambda alias: self._send_command("dock", alias), methods=['PUT'])
+        www.serve_url('/find/<alias>', lambda alias: self._send_command("find", alias), methods=['PUT'])
         www.serve_url('/set_setting/<alias>/<setting>/<value>', self._set_setting, methods=['PUT'])
         www.serve_url('/get_raw_state/<alias>', self._get_raw_state)
 
@@ -164,10 +158,26 @@ class ZmwSucks(ZmwMqttService):
                     "description": "Last runs of each robot, newest first. Response on get_history_reply",
                     "params": {}
                 },
-                **{cmd: {
-                    "description": f"{desc}. Response on {cmd}_reply",
+                "start": {
+                    "description": "Start cleaning (or resume, if paused). Response on start_reply",
                     "params": {"alias": "Robot alias, as in config"}
-                } for cmd, desc in _COMMANDS.items()},
+                },
+                "pause": {
+                    "description": "Pause cleaning. Response on pause_reply",
+                    "params": {"alias": "Robot alias, as in config"}
+                },
+                "stop": {
+                    "description": "Stop cleaning, and stay where it is. Response on stop_reply",
+                    "params": {"alias": "Robot alias, as in config"}
+                },
+                "dock": {
+                    "description": "Stop cleaning, and go back to the dock. Response on dock_reply",
+                    "params": {"alias": "Robot alias, as in config"}
+                },
+                "find": {
+                    "description": "Play the locate chime, without moving. Response on find_reply",
+                    "params": {"alias": "Robot alias, as in config"}
+                },
                 "set_setting": {
                     "description": "Change a robot setting. Response on set_setting_reply",
                     "params": {
@@ -270,10 +280,26 @@ class ZmwSucks(ZmwMqttService):
                         "details": "Robot state when it ended (if not ok), or why the run was missed",
                     }]},
                 },
-                **{f"{cmd}_reply": {
-                    "description": f"{cmd} sent to robot (or failed to)",
+                "start_reply": {
+                    "description": "start sent to robot (or failed to)",
                     "payload": {"alias": "Robot alias", "status": "ok/not_connected/unknown_device"}
-                } for cmd in _COMMANDS},
+                },
+                "pause_reply": {
+                    "description": "pause sent to robot (or failed to)",
+                    "payload": {"alias": "Robot alias", "status": "ok/not_connected/unknown_device"}
+                },
+                "stop_reply": {
+                    "description": "stop sent to robot (or failed to)",
+                    "payload": {"alias": "Robot alias", "status": "ok/not_connected/unknown_device"}
+                },
+                "dock_reply": {
+                    "description": "dock sent to robot (or failed to)",
+                    "payload": {"alias": "Robot alias", "status": "ok/not_connected/unknown_device"}
+                },
+                "find_reply": {
+                    "description": "find sent to robot (or failed to)",
+                    "payload": {"alias": "Robot alias", "status": "ok/not_connected/unknown_device"}
+                },
                 "set_setting_reply": {
                     "description": "Setting sent to robot (or failed to)",
                     "payload": {"alias": "Robot alias",
@@ -296,8 +322,9 @@ class ZmwSucks(ZmwMqttService):
                 self.publish_own_svc_message("get_state_reply", self._get_state())
             case "get_history":
                 self.publish_own_svc_message("get_history_reply", self._history.get())
-            case cmd if cmd in _COMMANDS:
-                self.publish_own_svc_message(f"{cmd}_reply", self._send_command(cmd, payload.get('alias', '')))
+            case "start" | "pause" | "stop" | "dock" | "find":
+                self.publish_own_svc_message(f"{subtopic}_reply",
+                                             self._send_command(subtopic, payload.get('alias', '')))
             case "set_setting":
                 self.publish_own_svc_message("set_setting_reply", self._set_setting(
                     payload.get('alias', ''), payload.get('setting', ''), payload.get('value', '')))
