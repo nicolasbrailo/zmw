@@ -80,12 +80,36 @@ class DoorMan extends React.Component {
     });
   }
 
+  visitorSessionLink(sessionId, text) {
+    if (!sessionId) return text;
+    return <a href="#" onClick={(ev) => { ev.preventDefault(); this.openVisitorSession(sessionId); }}>{text}</a>;
+  }
+
+  // Presence signals when the door opened: phones on the network, people seen and identified by the camera before it
+  renderPresence(p) {
+    const phones = p.phones_home.map(ph => `${ph.user} (joined ${ph.joined_secs_ago}s before)`).join(', ') || 'none';
+    const person = p.person_seen ?
+      this.visitorSessionLink(p.person_seen.session_id,
+                              `${p.person_seen.secs_ago}s before (${p.person_seen.day_night})`) :
+      'not seen';
+    const faces = p.people_identified.map((f, i) => (
+      <span key={i}>{i > 0 && ', '}{this.visitorSessionLink(f.session_id, `${f.name || f.who} ${f.secs_ago}s before`)}</span>
+    ));
+    return (
+      <span>
+        Phones home: {phones}. Person: {person}. Faces: {faces.length ? faces : 'none'}.
+      </span>
+    );
+  }
+
   renderHistoryDetail(e) {
     if (e.event_type === 'visitor') {
-      if (!e.session_id) return e.msg;
-      return <a href="#" onClick={(ev) => { ev.preventDefault(); this.openVisitorSession(e.session_id); }}>{e.msg}</a>;
+      return this.visitorSessionLink(e.session_id, e.msg);
     }
-    return e.snap ? <a href={`${this.props.api_base_path}/get_snap/${e.snap}`} target="_blank">{e.snap}</a> : '-';
+    if (e.event_type === 'door_open') {
+      return e.presence ? this.renderPresence(e.presence) : '-';
+    }
+    return e.snap || '-';
   }
 
   fetchChimesState() {
@@ -158,7 +182,7 @@ class DoorMan extends React.Component {
     return (
       <table>
         <thead>
-          <tr><th>Type</th><th>Time</th><th>Duration</th><th>Snap / visitor</th></tr>
+          <tr><th>Type</th><th>Time</th><th>Duration</th><th>Details</th></tr>
         </thead>
         <tbody>
           {history.map((e, i) => (
@@ -205,9 +229,9 @@ class DoorMan extends React.Component {
         {stats.last_snap && (
           <div>
             {!this.state.snapLoading && (
-              <a href={`${this.props.api_base_path}/get_snap/${stats.last_snap}`} target="_blank">
-                <img key={this.state.snapKey} 
-                     src={`${this.props.api_base_path}/get_snap/${stats.last_snap}?t=${this.state.snapKey}`}
+              <a href={`${this.props.api_base_path}/get_last_snap?snap=${encodeURIComponent(stats.last_snap)}`} target="_blank">
+                <img key={this.state.snapKey}
+                     src={`${this.props.api_base_path}/get_last_snap?snap=${encodeURIComponent(stats.last_snap)}&t=${this.state.snapKey}`}
                      alt="Last snap" style={{maxWidth: '100%', maxHeight: '300px'}} />
               </a>
             )}
@@ -307,7 +331,7 @@ class HeatingControls extends React.Component {
 
   _refresh() {
     if (this.props.api_base_path) {
-      mJsonGet(`${this.props.api_base_path}/svc_state`, state => {
+      mJsonGet(`${this.props.api_base_path}/get_runtime_state`, state => {
         this.setState({
           allow_on: state.allow_on,
           mqtt_thing_reports_on: state.mqtt_thing_reports_on,
@@ -504,7 +528,7 @@ class MqttHeating extends React.Component {
     }
 
     console.log("Refreshing boiler state...");
-    mJsonGet(`${this.props.api_base_path}/svc_state`, state => {
+    mJsonGet(`${this.props.api_base_path}/get_runtime_state`, state => {
       this.setState({active_schedule: state.active_schedule,
                      allow_on: state.allow_on,
                      mqtt_thing_reports_on: state.mqtt_thing_reports_on,
@@ -2411,7 +2435,7 @@ class SonosCtrl extends React.Component {
   }
 
   fetchState() {
-    mJsonGet(`${this.props.api_base_path}/world_state`, (data) => {
+    mJsonGet(`${this.props.api_base_path}/get_runtime_state`, (data) => {
       const speakerVolumes = {};
       const volumeRatios = {};
       const masterVolume = this.state.masterVolume;
@@ -2831,7 +2855,7 @@ class ZmwSucks extends React.Component {
   }
 
   fetchState() {
-    mJsonGet(`${this.props.api_base_path}/get_state`, (res) => {
+    mJsonGet(`${this.props.api_base_path}/get_runtime_state`, (res) => {
       this.setState({ robots: res });
     });
     mJsonGet(`${this.props.api_base_path}/get_history`, (res) => {
@@ -3082,6 +3106,7 @@ class ZmwSucks extends React.Component {
         {this.renderLifetime(r.lifetime, r.battery)}
         <button onClick={() => this.sendCommand('start', r.alias)}>Start</button>
         <button onClick={() => this.sendCommand('pause', r.alias)}>Pause</button>
+        <button onClick={() => this.sendCommand('stop', r.alias)}>Stop</button>
         <button onClick={() => this.sendCommand('dock', r.alias)}>Dock</button>
         <button onClick={() => this.sendCommand('find', r.alias)}>Find</button>
         <p><small><a href={rawStateUrl} target="_blank" rel="noreferrer">Raw state (debug)</a></small></p>
@@ -3325,7 +3350,7 @@ function useSpeakers() {
 
   const refresh = React.useCallback((retryIfStale = true) => {
     mAjax({
-      url: `${SONOS_API}/world_state`,
+      url: `${SONOS_API}/get_runtime_state`,
       type: 'GET',
       dataType: 'JSON',
       success: (res) => {

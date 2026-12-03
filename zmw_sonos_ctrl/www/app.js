@@ -235,7 +235,7 @@ class SonosCtrl extends React.Component {
   }
 
   fetchState() {
-    mJsonGet(`${this.props.api_base_path}/world_state`, (data) => {
+    mJsonGet(`${this.props.api_base_path}/get_runtime_state`, (data) => {
       const speakerVolumes = {};
       const volumeRatios = {};
       const masterVolume = this.state.masterVolume;

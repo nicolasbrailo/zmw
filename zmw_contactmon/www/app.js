@@ -102,7 +102,7 @@ class ContactMonitor extends React.Component {
   }
 
   fetchServiceState() {
-    mJsonGet(`${this.props.api_base_path}/svc_state`, (res) => {
+    mJsonGet(`${this.props.api_base_path}/get_runtime_state`, (res) => {
       this.setState({
         svc_state: {
           ...res,

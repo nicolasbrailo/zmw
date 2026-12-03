@@ -53,7 +53,7 @@ class ZmwSucks(ZmwMqttService):
 
         www_path = os.path.join(pathlib.Path(__file__).parent.resolve(), 'www')
         www.register_www_dir(www_path)
-        www.serve_url('/get_state', self._get_state)
+        www.serve_url('/get_runtime_state', self._get_runtime_state)
         www.serve_url('/get_history', self._history.get)
         www.serve_url('/start/<alias>', lambda alias: self._send_command("start", alias), methods=['PUT'])
         www.serve_url('/pause/<alias>', lambda alias: self._send_command("pause", alias), methods=['PUT'])
@@ -118,7 +118,7 @@ class ZmwSucks(ZmwMqttService):
     def _on_roomba_state_change(self, alias, state):
         self.publish_own_svc_message(f"{alias}/state", state)
 
-    def _get_state(self):
+    def _get_runtime_state(self):
         return {alias: r.get_state() for alias, r in self._roombas.items()}
 
     def _send_command(self, cmd, alias):
@@ -150,8 +150,8 @@ class ZmwSucks(ZmwMqttService):
             "reads_mqtt_topic": ["zmw_unifi_clientmon"],
             "writes_mqtt_topic": ["zmw_unifi_clientmon", "zmw_sms"],
             "commands": {
-                "get_state": {
-                    "description": "Current state of all robots. Response on get_state_reply",
+                "get_runtime_state": {
+                    "description": "Current state of all robots. Response on get_runtime_state_reply",
                     "params": {}
                 },
                 "get_history": {
@@ -259,7 +259,7 @@ class ZmwSucks(ZmwMqttService):
                     "description": "Everything the robot reports",
                     "payload": {"alias": "Robot alias", "connected": "Connection is up", "reported": {}}
                 },
-                "get_state_reply": {
+                "get_runtime_state_reply": {
                     "description": "Map of robot alias to state",
                     "payload": "See `<alias>/state`",
                 },
@@ -318,8 +318,8 @@ class ZmwSucks(ZmwMqttService):
             return
 
         match subtopic:
-            case "get_state":
-                self.publish_own_svc_message("get_state_reply", self._get_state())
+            case "get_runtime_state":
+                self.publish_own_svc_message("get_runtime_state_reply", self._get_runtime_state())
             case "get_history":
                 self.publish_own_svc_message("get_history_reply", self._history.get())
             case "start" | "pause" | "stop" | "dock" | "find":

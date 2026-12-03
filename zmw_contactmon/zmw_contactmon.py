@@ -41,7 +41,7 @@ class ZmwContactmon(ZmwMqttService):
             self._sched.add_job(self._curfew, 'cron', hour=int(curfew_time[0]), minute=int(curfew_time[1]))
             log.info("Curfew check scheduled daily at %s", cfg['curfew_hour'])
 
-        www.serve_url('/svc_state', self._svc_state)
+        www.serve_url('/get_runtime_state', self._get_runtime_state)
         www.serve_url('/skip_chimes', self._exec.skip_chimes_with_timeout)
         www.serve_url('/skip_chimes_with_timeout/<duration_secs>', self._exec.skip_chimes_with_timeout)
         www.serve_url('/enable_chimes', self._exec.enable_chimes)
@@ -90,8 +90,8 @@ class ZmwContactmon(ZmwMqttService):
                     "description": "Re-enable chimes immediately",
                     "params": {}
                 },
-                "publish_state": {
-                    "description": "Get open/closed state of monitored contact sensors. Response on publish_state_reply",
+                "get_runtime_state": {
+                    "description": "Get open/closed state of monitored contact sensors. Response on get_runtime_state_reply",
                     "params": {}
                 },
                 "get_mqtt_description": {
@@ -100,8 +100,8 @@ class ZmwContactmon(ZmwMqttService):
                 },
             },
             "announcements": {
-                "publish_state_reply": {
-                    "description": "Service state. Published after skip_chimes, enable_chimes, or publish_state",
+                "get_runtime_state_reply": {
+                    "description": "Service state. Published after skip_chimes, enable_chimes, or get_runtime_state",
                     "payload": {
                         "sensors": "Dict of sensor_name -> {in_normal_state, contact, ...}",
                         "history": "Recent contact state changes",
@@ -136,12 +136,12 @@ class ZmwContactmon(ZmwMqttService):
                 except HTTPException as ex:
                     log.warning("Ignoring invalid skip_chimes request %s: %s", msg, ex.description)
                     return
-                self.publish_own_svc_message("publish_state_reply", self._svc_state())
+                self.publish_own_svc_message("get_runtime_state_reply", self._get_runtime_state())
             case "enable_chimes":
                 self._exec.enable_chimes()
-                self.publish_own_svc_message("publish_state_reply", self._svc_state())
-            case "publish_state":
-                self.publish_own_svc_message("publish_state_reply", self._svc_state())
+                self.publish_own_svc_message("get_runtime_state_reply", self._get_runtime_state())
+            case "get_runtime_state":
+                self.publish_own_svc_message("get_runtime_state_reply", self._get_runtime_state())
             case "get_mqtt_description":
                 self.publish_own_svc_message("get_mqtt_description_reply", self.get_mqtt_description())
             case _:
@@ -150,7 +150,7 @@ class ZmwContactmon(ZmwMqttService):
     def on_dep_published_message(self, svc_name, subtopic, msg):
         pass
 
-    def _svc_state(self):
+    def _get_runtime_state(self):
         return {
             'sensors': self._z2m.get_sensors_state(),
             'history': self._z2m.get_contact_history(),

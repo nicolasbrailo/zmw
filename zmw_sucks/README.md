@@ -92,7 +92,7 @@ To update it to whatever is on the upstream default branch: `make roombapy_dep_u
 
 - `/` - React UI with each robot's status, stats and Start/Pause/Dock/Find buttons (served from `www/` directory)
 - `GET /get_history` - Map of robot alias to its last runs, newest first (see History)
-- `GET /get_state` - Map of robot alias to current state: status, current mission, lifetime stats, Wi-Fi signal and
+- `GET /get_runtime_state` - Map of robot alias to current state: status, current mission, lifetime stats, Wi-Fi signal and
   position (if the robot supports position requests; only polled while away from the dock)
 - `PUT /set_setting/<alias>/<setting>/<value>` - Change a setting: `passes` (auto/one/two), `bin_pause`
   (true/false), `child_lock` (true/false)

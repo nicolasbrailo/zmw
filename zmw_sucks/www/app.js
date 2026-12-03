@@ -26,7 +26,7 @@ class ZmwSucks extends React.Component {
   }
 
   fetchState() {
-    mJsonGet(`${this.props.api_base_path}/get_state`, (res) => {
+    mJsonGet(`${this.props.api_base_path}/get_runtime_state`, (res) => {
       this.setState({ robots: res });
     });
     mJsonGet(`${this.props.api_base_path}/get_history`, (res) => {

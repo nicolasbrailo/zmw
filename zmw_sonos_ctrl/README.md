@@ -15,7 +15,7 @@ The Spotify-to-Sonos URI conversion uses a hardcoded Sonos magic URI (`sid=9&fla
 ## WWW
 
 - `/` - React UI for speaker group management and playback control (served from `www/` directory)
-- `/world_state` - JSON: full Sonos network state (speakers, groups, zones). Cached for 30 seconds.
+- `/get_runtime_state` - JSON: full Sonos network state (speakers, groups, zones). Cached for 30 seconds.
 - `/ls_speakers` - JSON: list of discovered speaker names
 - `/get_sonos_play_uris` - JSON: map of speaker name to currently-playing URI
 - `/get_spotify_context` - JSON: current Spotify playback context (fetched from ZmwSpotify)

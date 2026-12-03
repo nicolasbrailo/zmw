@@ -75,7 +75,7 @@ class HeatingControls extends React.Component {
 
   _refresh() {
     if (this.props.api_base_path) {
-      mJsonGet(`${this.props.api_base_path}/svc_state`, state => {
+      mJsonGet(`${this.props.api_base_path}/get_runtime_state`, state => {
         this.setState({
           allow_on: state.allow_on,
           mqtt_thing_reports_on: state.mqtt_thing_reports_on,
@@ -272,7 +272,7 @@ class MqttHeating extends React.Component {
     }
 
     console.log("Refreshing boiler state...");
-    mJsonGet(`${this.props.api_base_path}/svc_state`, state => {
+    mJsonGet(`${this.props.api_base_path}/get_runtime_state`, state => {
       this.setState({active_schedule: state.active_schedule,
                      allow_on: state.allow_on,
                      mqtt_thing_reports_on: state.mqtt_thing_reports_on,

@@ -21,7 +21,7 @@ log = build_logger("ZmwSonosCtrl")
 _SPOTIFY_TIMEOUT_MSG = "Spotify state timeout. Service is down or unauthenticated"
 
 def _get_spotify_uri(spotify_context):
-    """Context URI from a ZmwSpotify get_status_reply, or None.
+    """Context URI from a ZmwSpotify get_runtime_state_reply, or None.
     media_info and context may be present but None (nothing playing, request failed, no context)."""
     media_info = (spotify_context or {}).get("media_info") or {}
     return (media_info.get("context") or {}).get("uri")
@@ -49,7 +49,7 @@ class ZmwSonosCtrl(ZmwMqttService):
 
         www.serve_url('/get_sonos_play_uris', get_all_sonos_playing_uris)
         www.serve_url('/ls_speakers', lambda: list(ls_speakers().keys()))
-        www.serve_url('/world_state', get_all_sonos_state)
+        www.serve_url('/get_runtime_state', get_all_sonos_state)
         www.serve_url('/stop_all_playback', self._stop_all, methods=['PUT'])
         www.serve_url('/get_spotify_context', self._www_get_spotify_context)
         www.serve_url('/volume', self._set_volume, methods=['PUT'])
@@ -95,7 +95,7 @@ class ZmwSonosCtrl(ZmwMqttService):
             "reads_mqtt_topic": ["zmw_spotify"],
             "writes_mqtt_topic": ["zmw_spotify"],
             "sonos_state": get_all_sonos_state(),
-            "llm_skip_commands": ["ls_speakers", "world_state"],
+            "llm_skip_commands": ["ls_speakers", "get_runtime_state"],
             "llm_context_extra": self._build_llm_context_extra(),
             "llm_grammar_values": self._build_llm_grammar_values(),
             "commands": {
@@ -131,8 +131,8 @@ class ZmwSonosCtrl(ZmwMqttService):
                     "description": "Stop playback, destroy groups",
                     "params": {}
                 },
-                "world_state": {
-                    "description": "Get Sonos network state. Response on world_state_reply",
+                "get_runtime_state": {
+                    "description": "Get Sonos network state. Response on get_runtime_state_reply",
                     "params": {}
                 },
                 "ls_speakers": {
@@ -153,7 +153,7 @@ class ZmwSonosCtrl(ZmwMqttService):
                 },
             },
             "announcements": {
-                "world_state_reply": {
+                "get_runtime_state_reply": {
                     "description": "Network state",
                     "payload": {"speakers": "List of speaker state", "groups": "Map of coordinator name to member", "zones": "List of zone names", "age_secs": "Age of this state; if over 30, a refresh is running"}
                 },
@@ -247,7 +247,7 @@ class ZmwSonosCtrl(ZmwMqttService):
             status_cb = lambda msg: log.info(msg)
         status_cb("Requesting Spotify state...")
         self._spotify_ready.clear()
-        self.message_svc("ZmwSpotify", "get_status", {})
+        self.message_svc("ZmwSpotify", "get_runtime_state", {})
         if not self._spotify_ready.wait(timeout=5):
             status_cb("Error! Timeout waiting for Spotify state.")
             return None
@@ -360,8 +360,8 @@ class ZmwSonosCtrl(ZmwMqttService):
             case "stop_all":
                 log.info("MQTT request: stop all")
                 self._stop_all()
-            case "world_state":
-                self.publish_own_svc_message("world_state_reply",
+            case "get_runtime_state":
+                self.publish_own_svc_message("get_runtime_state_reply",
                     get_all_sonos_state())
             case "ls_speakers":
                 self.publish_own_svc_message("ls_speakers_reply",
@@ -379,7 +379,7 @@ class ZmwSonosCtrl(ZmwMqttService):
 
     def on_dep_published_message(self, svc_name, subtopic, msg):
         """Handle messages from dependent services."""
-        if svc_name == "ZmwSpotify" and subtopic == "get_status_reply":
+        if svc_name == "ZmwSpotify" and subtopic == "get_runtime_state_reply":
             if msg is None:
                 log.error("Bad message form ZmwSpotify")
                 self._spotify_context = {}

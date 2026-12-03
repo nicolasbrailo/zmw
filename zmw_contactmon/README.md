@@ -29,7 +29,7 @@ Each sensor in `actions` maps event types to action handlers:
 ## WWW
 
 - `/` - React monitoring UI (served from `www/` directory)
-- `/svc_state` - JSON: current sensor states, contact history, chime skip status
+- `/get_runtime_state` - JSON: current sensor states, contact history, chime skip status
 - `/skip_chimes` - Skip chime notifications for the default duration
 - `/skip_chimes_with_timeout/<secs>` - Skip chime notifications for specified seconds
 - `/enable_chimes` - Re-enable chime notifications immediately

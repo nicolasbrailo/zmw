@@ -45,7 +45,7 @@ Every state change carries a human-readable reason. The web UI and SMS notificat
 ## WWW Endpoints
 
 - `/` -- Web UI for schedule management and status monitoring
-- `/svc_state` -- JSON: current schedule, boiler state, sensor readings
+- `/get_runtime_state` -- JSON: current schedule, boiler state, sensor readings
 - `/get_cfg_rules` -- JSON: configured heating rules
 - `/active_schedule` -- JSON: today's active schedule
 - `/boost=<hours>` -- Activate heating boost for N hours

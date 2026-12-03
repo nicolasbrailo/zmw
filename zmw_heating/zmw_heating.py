@@ -42,7 +42,7 @@ class ZmwHeating(ZmwMqttService):
         self.schedule = ScheduleBuilder(self._on_boiler_state_should_change, cfg['schedule_persist_file'], self._rules)
         self._schedule_tick_interval_secs = 60 * 3
 
-        www.serve_url('/svc_state', self.svc_state)
+        www.serve_url('/get_runtime_state', self.get_runtime_state)
         www.serve_url('/get_cfg_rules', lambda: cfg['rules'])
         www.serve_url('/active_schedule', self.schedule.active().as_jsonifyable_dict)
         www.url_cb_ret_none('/boost=<hours>', self.schedule.active().boost)
@@ -86,8 +86,8 @@ class ZmwHeating(ZmwMqttService):
             # Writes: drives the boiler, reports back over SMS.
             "writes_mqtt_topic": ["zigbee2mqtt", "zmw_sms"],
             "commands": {
-                "svc_state": {
-                    "description": "Service state (schedule, boiler, sensors). Response on svc_state_reply",
+                "get_runtime_state": {
+                    "description": "Service state (schedule, boiler, sensors). Response on get_runtime_state_reply",
                     "params": {}
                 },
                 "get_cfg_rules": {
@@ -116,7 +116,7 @@ class ZmwHeating(ZmwMqttService):
                 },
             },
             "announcements": {
-                "svc_state_reply": {
+                "get_runtime_state_reply": {
                     "description": "Current schedule, boiler state, sensor readings",
                     "payload": {"active_schedule": "List of schedule slots",
                                 "allow_on": "Current slot allow_on policy",
@@ -144,9 +144,9 @@ class ZmwHeating(ZmwMqttService):
             return
 
         match subtopic:
-            case "svc_state":
-                self.publish_own_svc_message("svc_state_reply",
-                    self.svc_state())
+            case "get_runtime_state":
+                self.publish_own_svc_message("get_runtime_state_reply",
+                    self.get_runtime_state())
             case "get_cfg_rules":
                 self.publish_own_svc_message("get_cfg_rules_reply",
                     self._cfg_rules)
@@ -169,7 +169,7 @@ class ZmwHeating(ZmwMqttService):
             case _:
                 log.warning("Ignoring unknown message '%s'", subtopic)
 
-    def svc_state(self):
+    def get_runtime_state(self):
         """Return current service state as dict."""
         tsched = self.schedule.active().as_jsonifyable_dict()
         sensors = {}

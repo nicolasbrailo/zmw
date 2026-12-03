@@ -435,7 +435,7 @@ def get_all_sonos_state(speaker_timeout_secs=5, groups_zones_timeout_secs=5):
     Worst case is SOCO_DISCOVER_TIMEOUT (3) + one REQUEST_TIMEOUT (5, because soco.discover() returns
     zone.all_zones, ie it makes a SOAP call to the first responder after its own timeout window elapses)
     + both phase timeouts (5 + 5) = 18s. That is over the 15s timeout callers like the dashboard use when
-    proxying /world_state, so the phase timeouts must not grow, and callers rely on the cache below to
+    proxying /get_runtime_state, so the phase timeouts must not grow, and callers rely on the cache below to
     keep the common case fast.
 
     The cache is stale-while-revalidate: up to SONOS_STATE_CACHE_TTL_SECS it is returned as is; after that it is

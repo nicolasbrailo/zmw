@@ -222,7 +222,7 @@ function useSpeakers() {
 
   const refresh = React.useCallback((retryIfStale = true) => {
     mAjax({
-      url: `${SONOS_API}/world_state`,
+      url: `${SONOS_API}/get_runtime_state`,
       type: 'GET',
       dataType: 'JSON',
       success: (res) => {

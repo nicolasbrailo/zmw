@@ -242,7 +242,7 @@ class ZmwSpotify(ZmwMqttService):
 
     def _serve_status_page(self):
         """Serve the service status page."""
-        state = self._get_full_state()
+        state = self._get_runtime_state()
 
         if not state['is_authenticated']:
             html = """
@@ -381,7 +381,7 @@ class ZmwSpotify(ZmwMqttService):
             'context': get_context(playback),
         }
 
-    def _get_full_state(self):
+    def _get_runtime_state(self):
         """Get full player state, works even when not authenticated."""
         if self._spotipy is not None:
             try:
@@ -436,8 +436,8 @@ class ZmwSpotify(ZmwMqttService):
                     "description": "Volume",
                     "params": {"value": "Level 0-100"}
                 },
-                "get_status": {
-                    "description": "Get state. Response on get_status_reply",
+                "get_runtime_state": {
+                    "description": "Get state. Response on get_runtime_state_reply",
                     "params": {}
                 },
                 "get_mqtt_description": {
@@ -446,7 +446,7 @@ class ZmwSpotify(ZmwMqttService):
                 },
             },
             "announcements": {
-                "get_status_reply": {
+                "get_runtime_state_reply": {
                     "description": "Player state as JSON",
                     "payload": {"is_authenticated": "bool", "is_playing": "bool", "volume": "int or null",
                                 "media_info?": "dict with title, artist, album_name, etc.",
@@ -490,8 +490,8 @@ class ZmwSpotify(ZmwMqttService):
                     return
                 log.info("Setting volume to %s", payload['value'])
                 self._with_spotify('set_volume', self._set_volume_pct, payload['value'])
-            case "get_status":
-                self.publish_own_svc_message("get_status_reply", self._get_full_state())
+            case "get_runtime_state":
+                self.publish_own_svc_message("get_runtime_state_reply", self._get_runtime_state())
             case "get_mqtt_description":
                 self.publish_own_svc_message("get_mqtt_description_reply", self.get_mqtt_description())
             case _:
