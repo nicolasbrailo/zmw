@@ -16,7 +16,7 @@ and this service reads:
 | `<prefix>/state` | the device's state record (below) |
 | `<prefix>/state/displayed_photo` | metadata of the picture on screen |
 | `<prefix>/doctor` | health telemetry from homeboard-doctor (not retained) |
-| `<prefix>/on_wakeword/triggered` | the device heard its wake word (not retained, QoS 1; see "Wake word") |
+| `<prefix>/on_wakeword/triggered` | the device heard its wake word, with the audio that set it off (not retained, QoS 1; see "Wake word") |
 | `<prefix>/on_wakeword/recording` | what was said after it (not retained, QoS 1; see "Wake word") |
 
 Commands go out on `<prefix>/cmd/<service>/<command>`.
@@ -88,13 +88,25 @@ lost, as any other command would be.
 
 A device with a wake word (AstroDock, whose availability record then says `"voice": true`) sends two
 events, tied together by an id it makes as it hears the phrase: a number, one more for each wake word
-that device hears. As it hears it, on `<prefix>/on_wakeword/triggered`:
+that device hears. As it hears it, on `<prefix>/on_wakeword/triggered`, with what set it off:
 
 ```json
-{"id": 12, "ts": 1764150000}
+{"id": 12, "ts": 1796290000, "format": "wav", "sample_rate": 16000,
+ "ww_score": 0.83, "ww_trigger_audio_b64": "..."}
 ```
 
-Then, once it has recorded what was said after it (unless nothing was), on
+`ww_trigger_audio_b64` is the 2 s just before the device started recording (16 bit mono WAV, base64), and
+`ww_score` the score that triggered it. The device then holds the recording back until this service says whether
+that really was the wake word, on `<prefix>/cmd/voice/wakeword` (see "Trigger check" below):
+
+```json
+{"id": 12, "accept": true, "heard": "Hey Jarvis."}
+{"id": 12, "accept": false, "heard": "", "error": "stt_timeout"}
+```
+
+The second is a check that couldn't be done: `accept` is false, and `error` (only there then) says why.
+
+Then, if accepted, once it has recorded what was said after it (unless nothing was), on
 `<prefix>/on_wakeword/recording`:
 
 ```json
@@ -105,36 +117,60 @@ Then, once it has recorded what was said after it (unless nothing was), on
 
 The audio is 16 bit mono WAV, base64 since the bus only carries JSON, at most 8 seconds (about 350 KB
 encoded). `end` is why the recording stopped: `silence` or `too_long`. For debugging misfires, the device also
-sends what set the wake word off: `ww_trigger_audio_b64`, the 2 s just before the recording, in the same format
+sends what set the wake word off again: `ww_trigger_audio_b64`, the same 2 s as in `triggered`
 (played one after the other they're continuous; about 85 KB more, so a message is at most about 430 KB), and
-`ww_score`, the score that triggered it. Either is null if the device couldn't read it; the recording is used
-without them. The prefix in the topic is who
-asked, and where replies go; the `id` is what they must carry, since the device drops replies to any
+`ww_score`. Either is null if the device couldn't read it; the recording is used without them. The prefix in the
+topic is who asked, and where replies go; the `id` is what they must carry, since the device drops replies to any
 request but the one on its screen:
 
 | Topic | Payload |
 |-------|---------|
+| `<prefix>/cmd/voice/wakeword` | `{"id", "accept", "heard", "error"?}`: whether the trigger was the wake word, and what it was understood as (empty for nothing); `error` if it couldn't be checked |
 | `<prefix>/cmd/voice/processing` | `{"id"}`: this service has the recording and is having it transcribed |
 | `<prefix>/cmd/voice/transcription` | `{"id", "text"}`: what was understood, shown on the device; empty text for nothing |
 | `<prefix>/cmd/voice/result` | `{"id", "msg"}`: what came of it, shown on the device |
 
 The device says "No answer" if neither arrives within 15 seconds of sending.
 
-For now this service only logs `triggered`, and saves each recording to a file with a random name in the config's
-`wakeword_dir` (the newest 50 are kept; `null` to not save them), logging its path. It's in the services' shared
-scratch dir (`~/run/baticasa/tmp`), so ZmwSpeechToText can read it by path. Next to each `<name>.wav` goes a
-`<name>.json` with the recording's fields (all but the audio; `ww_score` included), the homeboard it came from
-(`hb_id`) and when we got it (`received`, unix time), and the trigger audio goes to `<name>.trigger.wav`
-(`ww_trigger_file` in the `.json`; null when the device didn't send it). Both are logged too. `wakeword.html`
-lists them, with the score and a link to the trigger audio, for debugging.
-Retained events, events from prefixes without an `availability` record, and ones without a numeric id
-are dropped. Each saved recording is sent to ZmwSpeechToText: `transcribe` with its `wav_path`, `source`
+Retained events, events from prefixes without an `availability` record, and ones without a numeric id are dropped.
+Both kinds of event are saved, each to a file with a random name in the config's `wakeword_dir`, in the services'
+shared scratch dir (`~/run/baticasa/tmp`), so ZmwSpeechToText can read it by path. The newest 100 are kept, which is
+about 50 wake words, as each makes two: its trigger check, and its recording if the check accepted it. Next to each
+`<name>.wav` goes a `<name>.json` with the event's fields (all but the audio), `kind` (`trigger` or `recording`;
+recordings saved before trigger checks have none), the homeboard it came from (`hb_id`) and when we got it
+(`received`, unix time). `wakeword.html` lists them, for debugging: a wake word that was accepted shows twice, as
+its trigger check and in its recording, with the same trigger audio.
+
+### Trigger check
+
+The `<name>.wav` of a trigger check is its trigger audio, which is sent to ZmwSpeechToText as below. The wake word is
+accepted if what it understood has a word close enough to "Jarvis" (eg "Hey Jarvis", "Sharvis", "Jervis", or "Jar
+vis"; `heard_wakeword()`), and rejected otherwise, nothing understood included. When it can't be checked, the
+verdict is an error instead, with `accept` false: there'd be no point in recording what's said next, as it couldn't
+be transcribed either. The error codes:
+
+| `error` | Why |
+|---------|-----|
+| `no_audio` | the `triggered` had no trigger audio (older devices; those drop the verdict). Not saved |
+| `save_failed` | the trigger audio couldn't be saved for ZmwSpeechToText to read. Not saved |
+| `stt_unavailable` | ZmwSpeechToText isn't known (not running, or not discovered yet) |
+| `stt_timeout` | ZmwSpeechToText didn't answer within 3 s (it normally takes a fraction of a second on 2 s of audio, but transcribes one thing at a time) |
+| `stt_failed` | ZmwSpeechToText couldn't transcribe it (`transcription_failed`) |
+
+The verdict goes into the `.json` as `verdict` (`accept`, `heard`, `reason`, `error`, `ts`), and the transcription as
+for recordings, below.
+
+### Recordings
+
+A recording's trigger audio goes to `<name>.trigger.wav` (`ww_trigger_file` in the `.json`; null when the device
+didn't send it). Each saved recording is sent to ZmwSpeechToText: `transcribe` with its `wav_path`, `source`
 `homeboard/<prefix>` (who asked, as ZmwSpeechToText's history and UI show it) and `req_id` the file's name without
-`.wav`. Its answer echoes all three, and is only taken if they match a recording that still exists and the homeboard
-its `.json` says recorded it. What it understood (`text`, `confidence`) is added to the recording's `.json` as
+`.wav`. Its answer echoes all three, and is only taken if they match an event that still exists and the homeboard
+its `.json` says recorded it. What it understood (`text`, `confidence`, `transcribe_s`) is added to the `.json` as
 `transcription`; if it couldn't transcribe it (`transcription_failed`), `transcription` is `{"error"}` instead, and
-the device is sent an empty transcription, so it says nothing was understood rather than wait until it gives up. As it is sent, the homeboard is told on
-`<prefix>/cmd/voice/processing` (`{"id"}`), so it shows "Transcribing…" rather than waiting in silence. The text goes back to the homeboard that recorded it, on
+the device is sent an empty transcription, so it says nothing was understood rather than wait until it gives up.
+As it is sent, the homeboard is told on `<prefix>/cmd/voice/processing` (`{"id"}`), so it shows "Transcribing…"
+rather than waiting in silence. The text goes back to the homeboard that recorded it, on
 `<prefix>/cmd/voice/transcription` with the request's `id` (empty when nothing was understood), as soon as it
 arrives. Requests in flight share nothing but ZmwSpeechToText, so several devices can ask at once. Sending
 `cmd/voice/result` is still to do.

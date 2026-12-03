@@ -995,20 +995,56 @@ class HomeboardWakewords extends React.Component {
 
   // What set the wake word off: its score, and the 2 s of audio just before
   // the recording. Either is null if the device couldn't read it (or is too
-  // old to send it), for debugging misfires.
+  // old to send it), for debugging misfires. A trigger check's own file is
+  // that audio.
   static renderTrigger(r) {
     const score = (typeof r.ww_score === 'number') ? r.ww_score.toFixed(2) : null;
+    const triggerFile = (r.kind === 'trigger') ? r.file : r.ww_trigger_file;
     return (
       <>
         {score !== null ? `score ${score}` : (<em>no score</em>)}
-        {r.ww_trigger_file && (
+        {triggerFile && (
           <div className="hb-sub">
-            <a href={`/wakeword/file/${encodeURIComponent(r.ww_trigger_file)}`} download={r.ww_trigger_file}>
+            <a href={`/wakeword/file/${encodeURIComponent(triggerFile)}`} download={triggerFile}>
               trigger audio
             </a>
-            {HomeboardWakewords.renderPlayer(r.ww_trigger_file)}
+            {HomeboardWakewords.renderPlayer(triggerFile)}
           </div>
         )}
+      </>
+    );
+  }
+
+  // A trigger check's verdict: whether the device was told to go on and
+  // record, or that it couldn't be checked (an error code), why, and how long
+  // after we got the trigger audio. Null until sent
+  static renderVerdict(r) {
+    const v = r.verdict;
+    if (!v || typeof v !== 'object') return (<em>waiting for a verdict</em>);
+    const secs = (typeof v.ts === 'number' && typeof r.received === 'number')
+      ? `, after ${(v.ts - r.received).toFixed(2)} s` : '';
+    return (
+      <>
+        {v.error
+          ? (<span className="text-error">Error: {String(v.error)}</span>)
+          : (v.accept ? 'Accepted' : (<span className="text-error">Rejected</span>))}
+        <div className="hb-sub">{String(v.reason || '')}{secs}</div>
+      </>
+    );
+  }
+
+  static renderEvent(r) {
+    if (r.kind === 'trigger') {
+      return (<>Wake word check{HomeboardWakewords.renderVerdict(r)}</>);
+    }
+    return (
+      <>
+        Recording
+        <div>
+          <a href={`/wakeword/file/${encodeURIComponent(r.file)}`} download={r.file}>{r.file}</a>
+        </div>
+        {HomeboardWakewords.renderPlayer(r.file)}
+        <div className="hb-sub">{HomeboardWakewords.describeDuration(r)}</div>
       </>
     );
   }
@@ -1023,6 +1059,7 @@ class HomeboardWakewords extends React.Component {
     const c = (t.confidence && typeof t.confidence === 'object') ? t.confidence : {};
     const num = (v) => (typeof v === 'number' ? v.toFixed(2) : null);
     const details = [
+      num(t.transcribe_s) && `in ${num(t.transcribe_s)} s`,
       c.language && `${c.language}${num(c.language_prob) ? ` (${num(c.language_prob)})` : ''}`,
       num(c.no_speech_prob) && `no speech ${num(c.no_speech_prob)}`,
       num(c.avg_log_prob) && `avg log prob ${num(c.avg_log_prob)}`,
@@ -1045,12 +1082,12 @@ class HomeboardWakewords extends React.Component {
     return (
       <div>
         {back}
-        <h4 className="dash-heading">{recordings.length} wake word recording(s), newest first</h4>
+        <h4 className="dash-heading">{recordings.length} wake word event(s), newest first</h4>
         {recordings.length === 0 && (<p className="hb-sub">Nothing recorded yet.</p>)}
         {recordings.length > 0 && (
           <table className="plain-table">
             <thead>
-              <tr><th>When</th><th>Homeboard</th><th>Wake word</th><th>Recording</th><th>Transcription</th></tr>
+              <tr><th>When</th><th>Homeboard</th><th>Wake word</th><th>Event</th><th>Transcription</th></tr>
             </thead>
             <tbody>
               {recordings.map((r) => (
@@ -1058,11 +1095,7 @@ class HomeboardWakewords extends React.Component {
                   <td>{new Date(r.received * 1000).toLocaleString()}</td>
                   <td>{r.hb_id || (<em>unknown</em>)}</td>
                   <td>{HomeboardWakewords.renderTrigger(r)}</td>
-                  <td>
-                    <a href={`/wakeword/file/${encodeURIComponent(r.file)}`} download={r.file}>{r.file}</a>
-                    {HomeboardWakewords.renderPlayer(r.file)}
-                    <div className="hb-sub">{HomeboardWakewords.describeDuration(r)}</div>
-                  </td>
+                  <td>{HomeboardWakewords.renderEvent(r)}</td>
                   <td>{HomeboardWakewords.renderTranscription(r.transcription)}</td>
                 </tr>
               ))}

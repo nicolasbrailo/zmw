@@ -1,3 +1,4 @@
+import difflib
 import json
 import os
 import pathlib
@@ -55,8 +56,18 @@ def can_play_audio(host_info):
     return host_info.get('announce_audio') is True
 
 
-# How many wake word recordings are kept
-_WAKEWORD_KEEP = 50
+# How many wake word events are kept. Each wake word makes up to two: its trigger check, and its recording if the
+# check accepted it
+_WAKEWORD_KEEP = 100
+
+# What a trigger check needs to hear to accept a wake word: a word close enough to one of these, as difflib rates
+# them (0 to 1), so mishearings like "Sharvis" or "Jervis" pass but "service" or "harvest" don't
+_WAKEWORD_WORDS = ('jarvis',)
+_WAKEWORD_MIN_SIMILARITY = 0.7
+# The device holds the recording back until a trigger check's verdict. ZmwSpeechToText takes well under a second on
+# the 2 s of trigger audio, unless it's busy with something long; with no answer by then the check fails (error
+# stt_timeout): if transcription is that slow, there's no point in recording what's said next
+_WAKEWORD_CHECK_TIMEOUT_SECS = 3
 
 
 # What a recording's file is called: mkstemp's names
@@ -66,8 +77,18 @@ _WAKEWORD_FILE_RE = re.compile(r'^[A-Za-z0-9_-]+\.wav$')
 _WAKEWORD_TRIGGER_FILE_RE = re.compile(r'^[A-Za-z0-9_-]+\.trigger\.wav$')
 
 
+def heard_wakeword(text):
+    """Whether a transcription of a wake word's trigger audio says it: any word in it, or two next to each other
+    run together (eg "Jar vis"), close enough to one of _WAKEWORD_WORDS."""
+    words = re.findall(r'[a-z]+', text.lower())
+    candidates = words + [a + b for a, b in zip(words, words[1:])]
+    return any(difflib.SequenceMatcher(None, c, w).ratio() >= _WAKEWORD_MIN_SIMILARITY
+               for c in candidates for w in _WAKEWORD_WORDS)
+
+
 def _wakeword_recordings(wakeword_dir):
-    """The recordings in wakeword_dir, newest first, as DirEntry."""
+    """The wake word events in wakeword_dir (trigger checks and recordings, see _save_wakeword_event), newest
+    first, as DirEntry."""
     return sorted((e for e in os.scandir(wakeword_dir) if e.is_file() and _WAKEWORD_FILE_RE.match(e.name)),
                   key=lambda e: e.stat().st_mtime, reverse=True)
 
@@ -167,6 +188,13 @@ class ZmwHomeboard(ZmwMqttService):
 
         # Where wake word recordings go. Used to share WW audio with transcription service
         self._wakeword_dir = os.path.abspath(cfg['wakeword_dir'])
+        # Trigger checks waiting for their verdict: path of the trigger audio -> (hb_id, the device's id, the timer
+        # that accepts it if ZmwSpeechToText doesn't answer in time). The answer and the timer race, and only the
+        # first one to take the check out sends the verdict
+        self._ww_checks = {}
+        self._ww_checks_lock = threading.Lock()
+        # A trigger check's metadata gets its verdict and its transcription from different threads
+        self._ww_meta_lock = threading.Lock()
 
         # Where the UI's thumbnails of the pictures on screen come from
         self._thumbs = ImmichThumbs(cfg['immich']['url'], cfg['immich']['api_key'])
@@ -177,6 +205,7 @@ class ZmwHomeboard(ZmwMqttService):
             on_device_state=self._on_hb_device_state,
             on_host_info=self._on_hb_host_info,
             on_online=self._on_hb_online,
+            on_wakeword_triggered=self._on_hb_wakeword_triggered,
             on_wakeword_recording=self._on_hb_wakeword_recording,
         )
         self._core.start()
@@ -434,39 +463,120 @@ class ZmwHomeboard(ZmwMqttService):
         # this is cheap unless we have many homeboards.
         self._recompute_all_overlays(scheduled=False)
 
+    def _save_wakeword_event(self, hb_id, kind, req, audio, trigger_audio=None):
+        """Save a wake word event in wakeword_dir: (path of its audio, name of its trigger audio file or None).
+        Raises OSError if it can't.
+
+        `kind` is `trigger` for a trigger check, whose audio is what set the wake word off, or `recording` for what
+        was said after it, with its trigger audio (if the device sent it) next to it. Its metadata goes next to it
+        too: the event's fields (all but the audio), the homeboard it came from and when we got it.
+        """
+        os.makedirs(self._wakeword_dir, exist_ok=True)
+        fd, path = tempfile.mkstemp(suffix='.wav', dir=self._wakeword_dir)
+        with os.fdopen(fd, 'wb') as fp:
+            fp.write(audio)
+        # What set the wake word off, to debug misfires with
+        trigger_file = None
+        if trigger_audio is not None:
+            with open(_wakeword_trigger_path(path), 'wb') as fp:
+                fp.write(trigger_audio)
+            trigger_file = os.path.basename(_wakeword_trigger_path(path))
+        # The file name says nothing, so who said it and when goes next to it (for the wake word page)
+        meta = {k: v for k, v in req.items() if k not in ('audio', 'ww_trigger_audio')}
+        meta.update({'kind': kind, 'hb_id': hb_id, 'received': time.time(), 'ww_trigger_file': trigger_file})
+        with open(_wakeword_meta_path(path), 'w', encoding='utf-8') as fp:
+            json.dump(meta, fp)
+        return path, trigger_file
+
+    def _request_transcription(self, path, hb_id):
+        """Ask ZmwSpeechToText to transcribe a wake word event's audio; False if it can't be asked.
+
+        The result comes back as its transcription (or transcription_failed) announcement, which echoes the
+        path, source and req_id (see _our_stt_answer).
+        """
+        try:
+            self.message_svc("ZmwSpeechToText", "transcribe", {
+                "wav_path": path,
+                "source": f"{_STT_SOURCE_PREFIX}{hb_id}",
+                "req_id": _wakeword_req_id(path),
+            })
+        except RuntimeError:
+            # Not discovered yet (or not running)
+            log.error("Can't ask ZmwSpeechToText to transcribe %s", path, exc_info=True)
+            return False
+        return True
+
+    def _on_hb_wakeword_triggered(self, hb_id, trig):
+        """Check a homeboard really heard its wake word, and tell it (see "Wake word" in the README).
+
+        The device holds back what's said after it until it hears the verdict, so this is meant to be quick: the 2 s
+        of trigger audio go to ZmwSpeechToText, and _on_stt_transcription accepts it if they say the wake word
+        (heard_wakeword). If it can't be checked (eg ZmwSpeechToText is down, or takes longer than
+        _WAKEWORD_CHECK_TIMEOUT_SECS), the verdict is an error: the recording couldn't be transcribed either.
+        Runs on the homeboard broker's loop thread.
+        """
+        if trig['ww_trigger_audio'] is None:
+            # Older devices send no audio, and don't wait for a verdict: they drop it
+            log.warning("Wake word %s from '%s' has no trigger audio to check", trig['id'], hb_id)
+            self._core.voice_wakeword(hb_id, trig['id'], False, '', error='no_audio')
+            return
+        try:
+            path, _ = self._save_wakeword_event(hb_id, 'trigger', trig, trig['ww_trigger_audio'])
+        except OSError:
+            log.error("Can't save wake word trigger %s from '%s'", trig['id'], hb_id, exc_info=True)
+            self._core.voice_wakeword(hb_id, trig['id'], False, '', error='save_failed')
+            return
+        log.info("Checking wake word %s from '%s' (score %s), trigger audio saved to %s", trig['id'], hb_id,
+                 trig['ww_score'], path)
+        timer = threading.Timer(_WAKEWORD_CHECK_TIMEOUT_SECS, self._settle_wakeword_check,
+                                args=(path, False, '', f'no transcription in {_WAKEWORD_CHECK_TIMEOUT_SECS} s'),
+                                kwargs={'error': 'stt_timeout'})
+        timer.daemon = True
+        with self._ww_checks_lock:
+            self._ww_checks[path] = (hb_id, trig['id'], timer)
+        timer.start()
+        if not self._request_transcription(path, hb_id):
+            self._settle_wakeword_check(path, False, '', "can't reach ZmwSpeechToText", error='stt_unavailable')
+        _prune_wakeword_dir(self._wakeword_dir)
+
+    def _settle_wakeword_check(self, path, accept, heard, reason, error=None):
+        """Send a trigger check's verdict to the homeboard waiting on it, and keep it in the check's metadata as
+        `verdict`. `error` is the code for a check that couldn't be done (accept is False then). Only the first call
+        for a check does anything: its transcription and its timeout race."""
+        with self._ww_checks_lock:
+            check = self._ww_checks.pop(path, None)
+        if check is None:
+            return
+        hb_id, req_id, timer = check
+        timer.cancel()
+        if error is not None:
+            log.warning("Wake word %s from '%s' couldn't be checked: %s (%s)", req_id, hb_id, error, reason)
+        else:
+            log.info("Wake word %s from '%s' %s (%s), heard '%s'", req_id, hb_id,
+                     'accepted' if accept else 'rejected', reason, heard)
+        # First, as the device is waiting on it; storing it is only for the page
+        if not self._core.voice_wakeword(hb_id, req_id, accept, heard, error=error):
+            log.warning("Can't send the verdict on wake word %s to '%s'", req_id, hb_id)
+        self._update_wakeword_meta(path, verdict={'accept': accept, 'heard': heard, 'reason': reason,
+                                                  'error': error, 'ts': time.time()})
+
     def _on_hb_wakeword_recording(self, hb_id, req):
-        """Keep what a homeboard heard after its wake word. Saved for now, in the config's wakeword_dir.
+        """Keep what a homeboard heard after its wake word, in the config's wakeword_dir, and have it transcribed.
         Runs on the homeboard broker's loop thread; the file is a few hundred KB at most.
         """
         try:
-            os.makedirs(self._wakeword_dir, exist_ok=True)
-            fd, path = tempfile.mkstemp(suffix='.wav', dir=self._wakeword_dir)
-            with os.fdopen(fd, 'wb') as fp:
-                fp.write(req['audio'])
-            # What set the wake word off, to debug misfires with
-            trigger_file = None
-            if req['ww_trigger_audio'] is not None:
-                with open(_wakeword_trigger_path(path), 'wb') as fp:
-                    fp.write(req['ww_trigger_audio'])
-                trigger_file = os.path.basename(_wakeword_trigger_path(path))
-            # The file name says nothing, so who said it and when goes next to it (for the wake word page)
-            meta = {k: v for k, v in req.items() if k not in ('audio', 'ww_trigger_audio')}
-            meta.update({'hb_id': hb_id, 'received': time.time(), 'ww_trigger_file': trigger_file})
-            with open(_wakeword_meta_path(path), 'w', encoding='utf-8') as fp:
-                json.dump(meta, fp)
+            path, trigger_file = self._save_wakeword_event(hb_id, 'recording', req, req['audio'],
+                                                           req['ww_trigger_audio'])
         except OSError:
             log.error("Can't save wake word recording %s from '%s'", req['id'], hb_id, exc_info=True)
             return
         log.info("Saved wake word recording %s from '%s' (wake word score %s) to %s%s", req['id'], hb_id,
                  req['ww_score'], path, f", trigger audio to {trigger_file}" if trigger_file else "")
         _prune_wakeword_dir(self._wakeword_dir)
-        # The result comes back as ZmwSpeechToText's transcription (or transcription_failed) announcement, which
-        # echoes all three
-        self.message_svc("ZmwSpeechToText", "transcribe", {
-            "wav_path": path,
-            "source": f"{_STT_SOURCE_PREFIX}{hb_id}",
-            "req_id": _wakeword_req_id(path),
-        })
+        if not self._request_transcription(path, hb_id):
+            # Rather than leave the device waiting until it gives up
+            self._core.voice_transcription(hb_id, req['id'], '')
+            return
         # The device shows "Transcribing…" until then
         if not self._core.voice_processing(hb_id, req['id']):
             log.warning("Can't tell '%s' that request %s is being transcribed", hb_id, req['id'])
@@ -510,6 +620,21 @@ class ZmwHomeboard(ZmwMqttService):
             return None
         return path, meta
 
+    def _update_wakeword_meta(self, path, **fields):
+        """Add fields to a trigger check's metadata. Read again and written under a lock, so its verdict and its
+        transcription, which can arrive at once from different threads, don't overwrite each other."""
+        with self._ww_meta_lock:
+            try:
+                with open(_wakeword_meta_path(path), encoding='utf-8') as fp:
+                    meta = json.load(fp)
+            except (OSError, ValueError):
+                meta = None
+            if not isinstance(meta, dict):
+                # Pruned meanwhile (then this does nothing), or unreadable
+                meta = {}
+            meta.update(fields)
+            self._save_wakeword_meta(path, meta)
+
     def _save_wakeword_meta(self, path, meta):
         """Rewrite a recording's metadata, unless the recording was pruned meanwhile (that'd leave it behind)."""
         if not os.path.isfile(path):
@@ -526,7 +651,8 @@ class ZmwHomeboard(ZmwMqttService):
 
     def _on_stt_transcription(self, payload):
         """Send what ZmwSpeechToText understood of one of our recordings back to the homeboard that recorded it,
-        and store it in the recording's metadata, for the wake word page."""
+        or for a trigger check, the verdict on whether it's the wake word. Either way store it in the event's
+        metadata, for the wake word page."""
         ours = self._our_stt_answer(payload)
         if ours is None:
             return
@@ -534,20 +660,27 @@ class ZmwHomeboard(ZmwMqttService):
         text = payload.get('text')
         text = text.strip() if isinstance(text, str) else ''
         hb_id, req_id = meta['hb_id'], meta['id']
+        transcription = {
+            'text': text,
+            'confidence': payload.get('confidence'),
+            'transcribe_s': payload.get('transcribe_s'),
+            'ts': time.time(),
+        }
+        if meta.get('kind') == 'trigger':
+            self._settle_wakeword_check(path, heard_wakeword(text), text, 'transcribed')
+            self._update_wakeword_meta(path, transcription=transcription)
+            return
         log.info("Wake word recording %s from '%s' says: '%s'", req_id, hb_id, text)
         # First, so the device shows it as soon as possible; storing it is only for the page
         if not self._core.voice_transcription(hb_id, req_id, text):
             log.warning("Can't send the transcription of request %s back to '%s'", req_id, hb_id)
-        meta['transcription'] = {
-            'text': text,
-            'confidence': payload.get('confidence'),
-            'ts': time.time(),
-        }
+        meta['transcription'] = transcription
         self._save_wakeword_meta(path, meta)
 
     def _on_stt_transcription_failed(self, payload):
         """ZmwSpeechToText couldn't transcribe one of our recordings: tell the device nothing was understood
-        (rather than leave it waiting until it gives up), and keep why, for the wake word page."""
+        (rather than leave it waiting until it gives up), or fail a trigger check. Either way keep why, for the wake
+        word page."""
         ours = self._our_stt_answer(payload)
         if ours is None:
             return
@@ -555,6 +688,10 @@ class ZmwHomeboard(ZmwMqttService):
         error = payload.get('error')
         error = error if isinstance(error, str) and error else 'unknown error'
         hb_id, req_id = meta['hb_id'], meta['id']
+        if meta.get('kind') == 'trigger':
+            self._settle_wakeword_check(path, False, '', f"transcription failed: {error}", error='stt_failed')
+            self._update_wakeword_meta(path, transcription={'error': error, 'ts': time.time()})
+            return
         log.warning("Wake word recording %s from '%s' couldn't be transcribed: %s", req_id, hb_id, error)
         if not self._core.voice_transcription(hb_id, req_id, ''):
             log.warning("Can't tell '%s' that request %s couldn't be transcribed", hb_id, req_id)
@@ -705,13 +842,17 @@ class ZmwHomeboard(ZmwMqttService):
         return Response(body, mimetype=ctype, headers={'Cache-Control': 'private, max-age=86400, immutable'})
 
     def _www_wakeword_ls(self):
-        """The wake word recordings kept, newest first.
+        """The wake word events kept, newest first.
 
-        Each has `file` (for /wakeword/file/<file>), `received` (unix time we got it) and, from the metadata saved
+        Each has `kind`: `trigger` for a trigger check, whose `file` is the audio that set the wake word off, or
+        `recording` for what was said after it (older recordings have no kind in their metadata, and are these).
+        Then `file` (for /wakeword/file/<file>), `received` (unix time we got it) and, from the metadata saved
         next to it, `hb_id`, `id`, `ts`, `duration_ms`, `sample_rate`, `end`, `ww_score` (the wake word score
-        that set it off), `ww_trigger_file` (the audio that did, also for /wakeword/file/) and `transcription`
-        (`text`, `confidence` and `ts` once ZmwSpeechToText answered, or `error` and `ts` if it couldn't). Those
-        are null when unknown: for a recording saved without metadata, `received` is the file's mtime.
+        that set it off), `ww_trigger_file` (a recording's trigger audio, also for /wakeword/file/),
+        `transcription` (`text`, `confidence`, `transcribe_s` and `ts` once ZmwSpeechToText answered, or `error` and
+        `ts` if it couldn't) and, for a trigger check, `verdict` (`accept`, `heard`, `reason`, `error` and `ts`, once
+        sent; `error` is null unless it couldn't be checked).
+        Those are null when unknown: for a recording saved without metadata, `received` is the file's mtime.
         """
         try:
             files = _wakeword_recordings(self._wakeword_dir)
@@ -731,11 +872,12 @@ class ZmwHomeboard(ZmwMqttService):
             if not isinstance(meta, dict):
                 meta = {}
             out.append({
+                "kind": meta.get('kind') or 'recording',
                 "file": e.name,
                 "received": meta.get('received') or e.stat().st_mtime,
                 "size": e.stat().st_size,
                 **{k: meta.get(k) for k in ('hb_id', 'id', 'ts', 'duration_ms', 'sample_rate', 'end',
-                                            'ww_score', 'ww_trigger_file', 'transcription')},
+                                            'ww_score', 'ww_trigger_file', 'transcription', 'verdict')},
             })
         return {"recordings": out}
 
@@ -818,6 +960,9 @@ class ZmwHomeboard(ZmwMqttService):
                 "sent_to": sent_to, "failed": failed}
 
     def stop(self):
+        with self._ww_checks_lock:
+            for _, _, timer in self._ww_checks.values():
+                timer.cancel()
         try:
             self._core.stop()
         finally:
@@ -831,8 +976,8 @@ class ZmwHomeboard(ZmwMqttService):
             # Reads: mirrors live speaker announcements onto the overlay, and
             # tells them when the doorbell rings. Audio announcements come in as
             # announce_audio commands from ZmwSpeakerAnnounce, for the homeboards
-            # it targets. Wake word recordings are sent to ZmwSpeechToText, and
-            # its transcriptions of them kept.
+            # it targets. Wake word triggers and recordings are sent to
+            # ZmwSpeechToText, and its transcriptions of them kept.
             # Own state is published too (consumed by ZmwSensormon).
             "reads_mqtt_topic": ["zmw_speaker_announce", "zmw_doorman", "zmw_speech_to_text"],
             "writes_mqtt_topic": [],

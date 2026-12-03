@@ -1,5 +1,5 @@
 {
-  "COMMENT_wakeword_dir": "Where newest N wake word recordings are saved. In the services' shared scratch dir, so ZmwSpeechToText can read them by path",
+  "COMMENT_wakeword_dir": "Where the newest wake word triggers and recordings are saved. In the services' shared scratch dir, so ZmwSpeechToText can read them by path",
   "wakeword_dir": "/home/batman/run/baticasa/tmp/zmw_homeboard_wakeword",
   "COMMENT_immich": "Where the UI's thumbnails of the pictures on screen come from: the Immich server (the devices' own), and an API key for this service with only the asset.view permission",
   "immich": {
