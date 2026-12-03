@@ -207,7 +207,7 @@ class ZmwDoorman(ZmwMqttService):
     def on_dep_published_message(self, svc_name, subtopic, msg):
         match svc_name:
             case 'ZmwContactmon':
-                if not subtopic.startswith("publish_state_reply"):
+                if not subtopic.startswith("get_runtime_state_reply"):
                     self.on_contact_report(subtopic, msg)
             case 'ZmwSpeakerAnnounce':
                 # Nothing to do with its messages, but it's a dependency: without this, they'd be logged as unexpected

@@ -11,7 +11,7 @@ from zzmw_lib.service_runner import service_runner
 
 from roomba import Discovery, Roomba, SETTINGS, get_discovery_mechanism
 from mission_monitor import MissionMonitor
-from run_history import RunHistory, RESULTS
+from run_history import RunHistory
 
 log = build_logger("ZmwSucks")
 
@@ -178,14 +178,6 @@ class ZmwSucks(ZmwMqttService):
                     "description": "Play the locate chime, without moving. Response on find_reply",
                     "params": {"alias": "Robot alias, as in config"}
                 },
-                "set_setting": {
-                    "description": "Change a robot setting. Response on set_setting_reply",
-                    "params": {
-                        "alias": "Robot alias, as in config",
-                        "setting": "/".join(SETTINGS),
-                        "value": "; ".join(f"{s}: {'/'.join(v)}" for s, v in SETTINGS.items()),
-                    }
-                },
                 "get_raw_state": {
                     "description": "Debug: everything a robot reports, unparsed. Response on get_raw_state_reply",
                     "params": {"alias": "Robot alias, as in config"}
@@ -269,7 +261,6 @@ class ZmwSucks(ZmwMqttService):
                     "payload": {"<alias>": [{
                         "start": "Start, epoch secs (for missed runs, when the miss was detected)",
                         "end": "End, epoch secs, or null while running",
-                        "result": "; ".join(f"{r}: {d}" for r, d in RESULTS.items()),
                         "scheduled": "Started by a schedule (the robot's own or the service's)",
                         "scheduled_time": "Scheduled start (HH:MM), if known",
                         "initiator": "Who started it, as reported by the robot (eg 'localApp', 'schedule')",
@@ -299,11 +290,6 @@ class ZmwSucks(ZmwMqttService):
                 "find_reply": {
                     "description": "find sent to robot (or failed to)",
                     "payload": {"alias": "Robot alias", "status": "ok/not_connected/unknown_device"}
-                },
-                "set_setting_reply": {
-                    "description": "Setting sent to robot (or failed to)",
-                    "payload": {"alias": "Robot alias",
-                                "status": "ok/not_connected/unknown_device/unknown_setting/bad_value"}
                 },
                 "get_mqtt_description_reply": {
                     "description": "Service description",
