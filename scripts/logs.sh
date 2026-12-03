@@ -26,5 +26,5 @@ done
 
 # 'werkzeug/_internal.py:97' -> Filter out GET logs from flask
 journalctl --follow --output=json "${unit_args[@]}" | \
-  jq --arg basepath "$ZMW_PROJECT_ROOT" -r -f "$THIS_SCRIPT_DIR/journal_parse.jq" | \
+  jq --unbuffered --arg basepath "$ZMW_PROJECT_ROOT" -r -f "$THIS_SCRIPT_DIR/journal_parse.jq" | \
   egrep -v 'werkzeug/_internal.py:97'
