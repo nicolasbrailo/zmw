@@ -71,7 +71,7 @@ class DoorSnaps:
         return {'status': 'ok'}
 
     def on_snap_ready(self, msg):
-        """ZmwReolinkCams' on_snap_ready for our camera: records it, and answers a pending SMS request, if any"""
+        """ZmwReolinkCams' snap_reply for our camera:records it, and answers a pending SMS request, if any"""
         snap_path = msg.get('snap_path')
         if not snap_path:
             log.error("Bad message format for snap_ready, missing path. Message: %s", msg)

@@ -83,11 +83,12 @@ class ZmwContactmon(ZmwMqttService):
                 "skip_chimes": {
                     "description": "Temporarily disable/silence/mute this service's contact sensor chimes. Some "
                                    "doors' chimes may be played by another service (eg ZmwDoorman's front door): "
-                                   "use that service's skip_chimes, which also relays to this one",
+                                   "use that service's skip_chimes, which also relays to this one. Response on "
+                                   "skip_chimes_reply",
                     "params": {"timeout?": "Seconds to skip chimes (clamped to 5..chime_skip_max_secs)"}
                 },
                 "enable_chimes": {
-                    "description": "Re-enable chimes immediately",
+                    "description": "Re-enable chimes immediately. Response on enable_chimes_reply",
                     "params": {}
                 },
                 "get_runtime_state": {
@@ -101,13 +102,21 @@ class ZmwContactmon(ZmwMqttService):
             },
             "announcements": {
                 "get_runtime_state_reply": {
-                    "description": "Service state. Published after skip_chimes, enable_chimes, or get_runtime_state",
+                    "description": "Service state",
                     "payload": {
                         "sensors": "Dict of sensor_name -> {in_normal_state, contact, ...}",
                         "history": "Recent contact state changes",
                         "skipping_chimes": "true if chimes currently suppressed",
                         "skipping_chimes_timeout_secs?": "Seconds until chimes re-enable"
                     }
+                },
+                "skip_chimes_reply": {
+                    "description": "Chimes are now skipped. Service state, same as get_runtime_state_reply",
+                    "payload": "(see get_runtime_state_reply)"
+                },
+                "enable_chimes_reply": {
+                    "description": "Chimes are now enabled. Service state, same as get_runtime_state_reply",
+                    "payload": "(see get_runtime_state_reply)"
                 },
                 "<sensor_name>/contact": {
                     "description": "Published when a contact sensor changes state",
@@ -136,10 +145,10 @@ class ZmwContactmon(ZmwMqttService):
                 except HTTPException as ex:
                     log.warning("Ignoring invalid skip_chimes request %s: %s", msg, ex.description)
                     return
-                self.publish_own_svc_message("get_runtime_state_reply", self._get_runtime_state())
+                self.publish_own_svc_message("skip_chimes_reply", self._get_runtime_state())
             case "enable_chimes":
                 self._exec.enable_chimes()
-                self.publish_own_svc_message("get_runtime_state_reply", self._get_runtime_state())
+                self.publish_own_svc_message("enable_chimes_reply", self._get_runtime_state())
             case "get_runtime_state":
                 self.publish_own_svc_message("get_runtime_state_reply", self._get_runtime_state())
             case "get_mqtt_description":

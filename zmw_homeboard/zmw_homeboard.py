@@ -1038,6 +1038,10 @@ class ZmwHomeboard(ZmwMqttService):
                         "msg?": "Text being spoken, when the audio comes from a TTS request",
                     }
                 },
+                "list": {
+                    "description": "List all known homeboards and their state. Response on list_reply",
+                    "params": {}
+                },
                 "ls_audio_targets": {
                     "description": "List the homeboards that can play audio. Response on ls_audio_targets_reply",
                     "params": {}
@@ -1079,6 +1083,11 @@ class ZmwHomeboard(ZmwMqttService):
                                    "for a while, the next time the list is needed",
                     "payload": ["homeboard_id", "..."]
                 },
+                "list_reply": {
+                    "description": "Response to list",
+                    "payload": [{"id": "homeboard_id", "state": "...", "device_state": "...",
+                                 "displayed_photo": "...", "host_info": "...", "doctor": "..."}]
+                },
                 "ls_audio_targets_reply": {
                     "description": "Response to ls_audio_targets",
                     "payload": ["homeboard_id", "..."]
@@ -1103,7 +1112,7 @@ class ZmwHomeboard(ZmwMqttService):
         hb_id = payload.get('homeboard_id')
 
         if subtopic == "list":
-            self.publish_own_svc_message(f'list_reply', self._core.list_homeboards())
+            self.publish_own_svc_message('list_reply', self._core.list_homeboards())
             ok = True
         elif subtopic == "ls_audio_targets":
             self.publish_own_svc_message('ls_audio_targets_reply', self._audio_targets())

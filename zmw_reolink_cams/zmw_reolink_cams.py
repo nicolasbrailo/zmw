@@ -201,7 +201,7 @@ class ZmwReolinkCams(ZmwMqttService):
             "llm_grammar_values": self._build_llm_grammar_values(),
             "commands": {
                 "snap": {
-                    "description": "Cam snapshot. Response published on_snap_ready",
+                    "description": "Cam snapshot. Response on snap_reply",
                     "params": {"cam_alias": "Camera name"}
                 },
                 "rec": {
@@ -218,9 +218,9 @@ class ZmwReolinkCams(ZmwMqttService):
                 },
             },
             "announcements": {
-                "on_snap_ready": {
+                "snap_reply": {
                     "description": "Snapshot ready",
-                    "payload": {"event": "on_snap_ready", "cam_alias": "Cam name", "cam_host": "Cam IP (may change, use cam_alias)", "snap_path": "Local path to snapshot file"}
+                    "payload": {"event": "snap_reply","cam_alias": "Cam name", "cam_host": "Cam IP (may change, use cam_alias)", "snap_path": "Local path to snapshot file"}
                 },
                 "on_doorbell_ring": {
                     "description": "Doorbell button was pressed, sent before the snapshot is taken; "
@@ -329,8 +329,8 @@ class ZmwReolinkCams(ZmwMqttService):
                 if cam is None:
                     log.warning("Received snap for unknown camera: %s", payload)
                     return
-                self.publish_own_svc_message("on_snap_ready", {
-                    'event': 'on_snap_ready',
+                self.publish_own_svc_message("snap_reply", {
+                    'event': 'snap_reply',
                     'cam_alias': cam.get_cam_alias(),
                     'cam_host': cam.get_cam_host(),
                     'snap_path': cam.get_snapshot(),
