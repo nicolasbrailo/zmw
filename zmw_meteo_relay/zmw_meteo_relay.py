@@ -99,10 +99,8 @@ class ZmwMeteoRelay(ZmwMqttService):
     def get_mqtt_description(self):
         return {
             "description": "Caching relay for Open-Meteo forecasts. Clients ask for the default location or a "
-                           "lat/lon; nearby requests share one cached report, refreshed every "
-                           f"{self._update_interval_minutes} minutes. Replies carry the Open-Meteo response verbatim.",
+                           "lat/lon; nearby requests share one cached report, refreshed periodically. Replies carry the Open-Meteo response verbatim.",
             "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
             "reads_mqtt_topic": [],
             "writes_mqtt_topic": [],
             "commands": {
