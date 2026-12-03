@@ -29,7 +29,7 @@ import os
 import sys
 
 # Reuse the AST helpers already used to render the per-service MQTT sections.
-from update_readme_mqtt import extract_mqtt_description, get_svc_topic
+from update_readme_mqtt import load_mqtt_description, get_svc_topic
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -64,7 +64,7 @@ def collect_services():
         if not os.path.isfile(py_path):
             continue
 
-        desc = extract_mqtt_description(py_path)
+        desc = load_mqtt_description(svc_dir)
         if desc is None:
             # Aggregator/monitor services (Dashboard, Servicemon, Assistant) don't
             # expose a service interface; they subscribe broadly and are omitted.
@@ -74,8 +74,8 @@ def collect_services():
         if owns is None:
             continue
 
-        cmds = desc.get("commands") or {}
-        anns = desc.get("announcements") or {}
+        cmds = desc["commands"]
+        anns = desc["announcements"]
         svcs.append({
             "dir": d,
             "name": _svc_display_name(d),
@@ -83,14 +83,13 @@ def collect_services():
             # Topics we subscribe to (data flows IN to us) and topics we publish
             # commands/state into (data flows OUT of us). A topic in both is a
             # two-way conversation and is drawn as a single bidirectional edge.
-            "reads": list(desc.get("reads_mqtt_topic") or []),
-            "writes": list(desc.get("writes_mqtt_topic") or []),
+            "reads": list(desc["reads_mqtt_topic"]),
+            "writes": list(desc["writes_mqtt_topic"]),
             # Commands worth calling: anything that isn't pure self-introspection.
             "actionable": [c for c in cmds if c not in INTROSPECTION_COMMANDS],
-            # Announcements worth subscribing to. A "<cmd>_reply" is just the echo of
-            # a request, so it carries no state a subscriber couldn't have asked for;
-            # only unsolicited events (on_motion_detected, client_joined, ...) count.
-            "events": [a for a in anns if not a.endswith("_reply")],
+            # Announcements worth subscribing to: only unsolicited events (on_motion_detected,
+            # client_joined, ...). Replies are part of their command, so they're not in anns.
+            "events": list(anns),
         })
     return svcs
 

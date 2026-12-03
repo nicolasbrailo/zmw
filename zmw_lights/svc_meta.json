@@ -1,0 +1,40 @@
+{
+  "description": "Zigbee light/switch control service. Discovers all light and switch devices, and groups them by name prefix (usually a room). Provides on/off controls.",
+  "reads_mqtt_topic": ["zigbee2mqtt"],
+  "writes_mqtt_topic": ["zigbee2mqtt"],
+  "commands": {
+    "get_lights": {
+      "description": "State of all lights",
+      "params": {},
+      "reply": {
+        "description": "Array of light state objects",
+        "payload": [{"name": "Light", "state": "ON/OFF", "brightness": "0-255", "...": "other device-specific fields"}]
+      },
+      "assistant_ignore": true
+    },
+    "get_switches": {
+      "description": "State of all switches",
+      "params": {},
+      "reply": {
+        "description": "Array of switch state objects",
+        "payload": [{"name": "Switch", "state": "ON/OFF"}]
+      },
+      "assistant_ignore": true
+    },
+    "all_lights_on": {
+      "description": "Turn on, at 80% brightness, all lights whose name starts with prefix (a group, eg a room, or a single light). No prefix: every light",
+      "params": {
+        "prefix?": {"description": "Group or light name prefix (eg 'TVRoom')", "values": "runtime.light_prefixes"}
+      },
+      "reply": {"description": "all_lights_on completed", "payload": {"status": "ok"}}
+    },
+    "all_lights_off": {
+      "description": "Turn off all lights whose name starts with prefix (a group, eg a room, or a single light). No prefix: every light",
+      "params": {
+        "prefix?": {"description": "Group or light name prefix (eg 'TVRoom')", "values": "runtime.light_prefixes"}
+      },
+      "reply": {"description": "all_lights_off completed", "payload": {"status": "ok"}}
+    }
+  },
+  "announcements": {}
+}

@@ -198,7 +198,11 @@ class ZmwAssistant(ZmwMqttServiceMonitor):
             log.warning("Service '%s' has no mqtt_topic", svc_name)
             return {'error': f"Service {svc_name} has no MQTT topic"}
 
-        expects_reply = f"{cmd_name}_reply" in iface.get('announcements', {})
+        cmd = iface['commands'].get(cmd_name)
+        if cmd is None:
+            log.warning("Unknown command '%s.%s' in LLM reply", svc_name, cmd_name)
+            return {'error': f"Unknown command: {svc_name}.{cmd_name}"}
+        expects_reply = 'reply' in cmd
 
         log.info("Executing %s.%s(%s)", svc_name, cmd_name, args)
 

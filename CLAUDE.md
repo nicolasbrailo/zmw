@@ -17,8 +17,10 @@ See `README.md` for the list, the architecture and the MQTT topic map. Part of b
 ## Rules
 
 - `zzmw_lib` is also used by `../baticasa`: grep it too when changing lib APIs.
-- Service READMEs are regenerated from `get_mqtt_description()`; everything after `## MQTT` is overwritten.
-  Keep prose above it.
+- A service describes its MQTT interface in a static `svc_meta.json` (format in `zzmw_lib/svc_description.py`);
+  `ZmwMqttService` answers `get_mqtt_description` with it plus the service's `get_runtime_state()`. Services
+  without one build the description in code. Service READMEs are regenerated from the description;
+  everything after `## MQTT` is overwritten. Keep prose above it.
 - Don't run tests or `make rebuild_ui` on the dev machine; edit `www/app.js` only, never the built bundles.
 - Don't read `config.json` / token caches: they hold live credentials. Use `config.template.json`.
 - New deps go in the service's Pipfile / `rebuild_deps` target; don't probe local packages.

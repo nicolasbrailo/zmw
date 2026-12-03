@@ -1,9 +1,12 @@
 from .zmw_mqtt_base import ZmwMqttBase
 from abc import abstractmethod
 from .logs import build_logger
+from .svc_description import load_svc_meta
 
+import inspect
 import json
 import logging
+import os
 import random
 
 from datetime import datetime, timedelta
@@ -17,8 +20,11 @@ class ZmwMqttService(ZmwMqttBase):
     def __init__(self, cfg, svc_topic, scheduler, svc_deps=[]):
         super().__init__(cfg)
         self._svc_topic = svc_topic
+        self._svc_meta = None
+        if svc_topic is not None:
+            self._svc_meta = load_svc_meta(os.path.dirname(os.path.abspath(inspect.getfile(type(self)))))
         if self._svc_topic is not None:
-            self.subscribe_with_cb(self._svc_topic, self.on_service_received_message)
+            self.subscribe_with_cb(self._svc_topic, self._on_own_svc_message)
 
         if not all(isinstance(d, str) for d in svc_deps):
             raise TypeError("Unknown service dependency format '%s'", str(svc_deps))
@@ -217,6 +223,23 @@ class ZmwMqttService(ZmwMqttBase):
         Get list of required dependencies that are not currently running.
         """
         return [dep for dep in self._svc_deps if not dep in self._known_services]
+
+    def _on_own_svc_message(self, subtopic, payload):
+        if self._svc_meta is not None and subtopic == 'get_mqtt_description':
+            self.publish_own_svc_message('get_mqtt_description_reply', self.get_mqtt_description())
+            return
+        self.on_service_received_message(subtopic, payload)
+
+    def get_mqtt_description(self):
+        """ This service's self description: its svc_meta.json, its metadata and its runtime state """
+        if self._svc_meta is None:
+            return None
+        return {**self._svc_meta, 'meta': self.get_service_meta(), 'runtime_state': self.get_runtime_state()}
+
+    def get_runtime_state(self):
+        """ Live state of this service. Params in svc_meta.json may take their values from it, as
+        'runtime.<key>'. """
+        return {}
 
     def publish_own_svc_message(self, topic, msg):
         """ This service is replying to a request, by publishing to its own channel. """

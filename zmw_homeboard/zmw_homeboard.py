@@ -1074,6 +1074,7 @@ class ZmwHomeboard(ZmwMqttService):
                 },
                 "update_weather": {
                     "description": "Recompute and push the overlay for all homeboards",
+                    "params": {}
                 },
             },
             "announcements": {

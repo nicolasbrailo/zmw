@@ -16,12 +16,6 @@ from zzmw_lib.z2m.www import Z2Mwebservice
 
 log = build_logger("ZmwLights")
 
-_Z2M_SKIP_ACTIONS = {
-    'linkquality', 'update',
-    'identify', 'battery', 'power_on_behavior', 'color_temp_startup',
-    'effect', 'execute_if_off',
-}
-
 _CAMEL_SPLIT_RE = re.compile(r'(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])')
 
 def _discover_groups(names):
@@ -59,35 +53,6 @@ def _discover_groups(names):
         [{'name': k, 'lights': sorted(v)} for k, v in groups.items()],
         key=lambda g: g['name']
     )
-
-def _describe_action(action):
-    """Format a single action as {name, values}, or None to skip."""
-    if action.name in _Z2M_SKIP_ACTIONS:
-        return None
-    meta = action.value.meta
-    if meta['type'] in ('composite', 'list', 'user_defined'):
-        return None
-    if meta['type'] == 'binary':
-        return {'name': action.name, 'values': [meta['value_on'], meta['value_off']]}
-    if meta['type'] == 'numeric':
-        lo = meta.get('value_min', '')
-        hi = meta.get('value_max', '')
-        if lo != '' or hi != '':
-            return {'name': action.name, 'values': [f"{lo}-{hi}"]}
-        return {'name': action.name, 'values': []}
-    if meta['type'] == 'enum':
-        return {'name': action.name, 'values': list(meta.get('values', []))}
-    return {'name': action.name, 'values': []}
-
-def _describe_things(things, only_actions=None):
-    """Build a list of {name, actions} dicts for a set of Z2M things.
-    If only_actions is set, only include actions whose name is in that set."""
-    result = []
-    for thing in things:
-        actions = [a for a in (_describe_action(act) for act in thing.actions.values())
-                   if a is not None and (only_actions is None or a['name'] in only_actions)]
-        result.append({'name': thing.name, 'actions': actions})
-    return result
 
 class ZmwLights(ZmwMqttService):
     """ ZmwService for REST lights """
@@ -204,84 +169,13 @@ class ZmwLights(ZmwMqttService):
         self._z2m.broadcast_things(ls)
         return {}
 
-    def _build_llm_grammar_values(self):
-        names = set()
-        for g in _discover_groups([l.name for l in self._lights]):
-            names.add(g['name'])
-        for l in self._lights:
-            names.add(l.name)
-        if names:
-            return {'prefix': sorted(names)}
-        return {}
-
-    def _build_llm_context_extra(self):
-        parts = []
+    def get_runtime_state(self):
         groups = _discover_groups([l.name for l in self._lights])
-        if groups:
-            parts.append("Groups: " + ', '.join(g['name'] for g in groups))
-        light_names = sorted(l.name for l in self._lights)
-        if light_names:
-            parts.append("Lights: " + ', '.join(light_names))
-        return '\n'.join(parts)
-
-    def get_mqtt_description(self):
         return {
-            "description": "Zigbee light/switch control service. Discovers all light and switch devices, groups them by prefix. Provides on/off and brightness controls.",
-            "meta": self.get_service_meta(),
-            # MQTT data flow; feeds the map in the top-level README (scripts/build_mqtt_map.py).
-            # Reads light/switch state and writes back the new state on change.
-            "reads_mqtt_topic": ["zigbee2mqtt"],
-            "writes_mqtt_topic": ["zigbee2mqtt"],
-            "commands": {
-                "get_lights": {
-                    "description": "State of all lights. Response on get_lights_reply",
-                    "params": {}
-                },
-                "get_switches": {
-                    "description": "State of all switches. Response on get_switches_reply",
-                    "params": {}
-                },
-                "all_lights_on": {
-                    "description": "Turn on all lights matching a name prefix at 80% brightness. Response on all_lights_on_reply",
-                    "params": {"prefix?": "Prefix to filter lights (eg 'TVRoom')"}
-                },
-                "all_lights_off": {
-                    "description": "Turn off all lights matching a name prefix. Response on all_lights_off_reply",
-                    "params": {"prefix?": "Prefix to filter lights (eg 'TVRoom')"}
-                },
-                "get_mqtt_description": {
-                    "description": "Service description",
-                    "params": {}
-                },
-            },
-            "announcements": {
-                "get_lights_reply": {
-                    "description": "Array of light state objects",
-                    "payload": [{"name": "Light", "state": "ON/OFF", "brightness": "0-255", "...": "other device-specific fields"}]
-                },
-                "get_switches_reply": {
-                    "description": "Array of switch state objects",
-                    "payload": [{"name": "Switch", "state": "ON/OFF"}]
-                },
-                "all_lights_on_reply": {
-                    "description": "all_lights_on completed",
-                    "payload": {"status": "ok"}
-                },
-                "all_lights_off_reply": {
-                    "description": "all_lights_off completed",
-                    "payload": {"status": "ok"}
-                },
-                "get_mqtt_description_reply": {
-                    "description": "Service description",
-                    "payload": {"commands": {}, "announcements": {}}
-                },
-            },
-            "known_lights": _describe_things(self._lights),
-            "known_switches": _describe_things(self._switches, only_actions={'state'}),
-            "known_groups": _discover_groups([l.name for l in self._lights]),
-            "llm_skip_commands": ["get_lights", "get_switches"],
-            "llm_context_extra": self._build_llm_context_extra(),
-            "llm_grammar_values": self._build_llm_grammar_values(),
+            "lights": [l.get_json_state() for l in self._lights],
+            "switches": [s.get_json_state() for s in self._switches],
+            "groups": groups,
+            "light_prefixes": sorted({g['name'] for g in groups} | {l.name for l in self._lights}),
         }
 
     def on_service_received_message(self, subtopic, payload):
@@ -303,9 +197,6 @@ class ZmwLights(ZmwMqttService):
                 prefix = payload.get('prefix', '')
                 self._all_lights_off(prefix)
                 self.publish_own_svc_message("all_lights_off_reply", {"status": "ok"})
-            case "get_mqtt_description":
-                self.publish_own_svc_message("get_mqtt_description_reply",
-                    self.get_mqtt_description())
             case _:
                 # Ignore echo
                 pass

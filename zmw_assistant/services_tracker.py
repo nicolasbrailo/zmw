@@ -3,7 +3,10 @@ import re
 import threading
 
 from zzmw_lib.logs import build_logger
+from zzmw_lib.svc_description import normalize
 log = build_logger("ZmwAssistantSvcTracker")
+
+_RUNTIME_REF_PREFIX = 'runtime.'
 
 
 _SKIP_SERVICES = {'ZmwDoorman', 'ZmwShellyPlug', 'ZmwSpeechToText', 'ZmwTelegram', 'ZmwWhatsapp', 'ZmwSms'}
@@ -13,11 +16,26 @@ def _strip_reply_suffix(description):
     """Strip 'Response on X_reply' / 'Response published on X' suffixes."""
     return _REPLY_TOPIC_RE.sub('', description)
 
+def _resolve_param_values(param, iface):
+    """Valid values for a (normalized) param, or None if any value goes. Values may come from the
+    service's runtime state, as 'runtime.<key>'."""
+    values = param.get('values')
+    if isinstance(values, str) and values.startswith(_RUNTIME_REF_PREFIX):
+        values = iface['runtime_state'][values[len(_RUNTIME_REF_PREFIX):]]
+    if isinstance(values, list) and values:
+        return values
+    return None
+
+def _assistant_commands(iface):
+    """(name, cmd) for every command of a (normalized) interface that the assistant may use."""
+    return [(name, cmd) for name, cmd in sorted(iface['commands'].items())
+            if not cmd.get('assistant_ignore', False)]
+
 def compact_ifaces_for_llm(svcs_ifaces):
     """Compact service interface descriptions into a short text format for LLM context.
 
-    Strips announcements, reply schemas, and metadata. Keeps only service descriptions
-    and commands with their parameters."""
+    Strips announcements, reply schemas, and metadata. Keeps only service descriptions,
+    commands with their parameters, and the values params take from the runtime state."""
     lines = []
     for svc_name, iface in sorted(svcs_ifaces.items()):
         if svc_name in _SKIP_SERVICES:
@@ -27,14 +45,12 @@ def compact_ifaces_for_llm(svcs_ifaces):
             lines.append(iface['description'])
         if iface.get('llm_context_extra'):
             lines.append(iface['llm_context_extra'])
-        commands = iface.get('commands', {})
+        commands = _assistant_commands(iface)
+        runtime_values = {}
         if commands:
             lines.append("Commands:")
-            skip_cmds = set(iface.get('llm_skip_commands', []))
-            for cmd_name, cmd in sorted(commands.items()):
-                if cmd_name == 'get_mqtt_description' or cmd_name in skip_cmds:
-                    continue
-                params = cmd.get('params', {})
+            for cmd_name, cmd in commands:
+                params = cmd['params']
                 desc = _strip_reply_suffix(cmd.get('description', ''))
                 param_names = [p.rstrip('?') for p in params if p != '?']
                 if param_names:
@@ -42,6 +58,13 @@ def compact_ifaces_for_llm(svcs_ifaces):
                     lines.append(f"- {cmd_name}({params_str}): {desc}")
                 else:
                     lines.append(f"- {cmd_name}: {desc}")
+                for p_name, param in params.items():
+                    ref = param.get('values')
+                    if isinstance(ref, str) and ref.startswith(_RUNTIME_REF_PREFIX) and ref not in runtime_values:
+                        runtime_values[ref] = (p_name.rstrip('?'), _resolve_param_values(param, iface))
+        for p_name, values in runtime_values.values():
+            if values:
+                lines.append(f"Values for {p_name}: " + ', '.join(values))
         lines.append("")
     return '\n'.join(lines)
 
@@ -53,12 +76,12 @@ def _gbnf_lit(text):
 
 
 def _get_params(params):
-    """Classify params into required and optional lists (names with '?' stripped)."""
+    """Classify (normalized) params into required and optional lists (names with '?' stripped)."""
     required = []
     optional = []
-    for p_name, p_desc in params.items():
+    for p_name, param in params.items():
         is_optional = (p_name.endswith('?')
-                       or ('(optional)' in str(p_desc).lower() if p_desc else False))
+                       or '(optional)' in param['description'].lower())
         clean_name = p_name.rstrip('?')
         if is_optional:
             optional.append(clean_name)
@@ -79,20 +102,18 @@ def build_gbnf_grammar(svcs_ifaces):
     for svc_name, iface in sorted(svcs_ifaces.items()):
         if svc_name in _SKIP_SERVICES:
             continue
-        commands = iface.get('commands', {})
+        commands = _assistant_commands(iface)
         if not commands:
             continue
 
-        param_values = iface.get('llm_grammar_values', {})
-        skip_cmds = set(iface.get('llm_skip_commands', []))
         rule_name = 'svc-' + re.sub(r'[^a-zA-Z0-9]', '-', svc_name)
         cmd_alts = []
 
-        for cmd_name, cmd in sorted(commands.items()):
-            if cmd_name == 'get_mqtt_description' or cmd_name in skip_cmds:
-                continue
-
-            required, optional = _get_params(cmd.get('params', {}))
+        for cmd_name, cmd in commands:
+            params = cmd['params']
+            param_values = {p_name.rstrip('?'): _resolve_param_values(param, iface)
+                            for p_name, param in params.items()}
+            required, optional = _get_params(params)
             all_params = required + optional
 
             def _build_args_alt(param_list):
@@ -178,7 +199,7 @@ class ServicesTracker:
         with self._ifaces_lock:
             svc_name = iface["meta"]["name"]
             log.info("Received interface definition for %s", svc_name)
-            self._svcs_ifaces[svc_name] = iface
+            self._svcs_ifaces[svc_name] = normalize(iface)
 
     def rediscover_all(self):
         """Re-request interface definitions from all known services."""

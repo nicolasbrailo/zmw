@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Update each zmw_* service's README.md with an MQTT section generated from get_mqtt_description().
+"""Update each zmw_* service's README.md with an MQTT section generated from its self description.
 
-Parses the service's main .py file using ast, extracts the dict literal returned by
-get_mqtt_description(), formats it as markdown, and appends/replaces the ## MQTT section
-in the service's README.md.
+Reads the service's svc_meta.json. Services without one build their description in code: for
+those, parses the service's main .py file using ast and extracts the dict literal returned by
+get_mqtt_description(). Either way, formats it as markdown, and appends/replaces the ## MQTT section in the
+service's README.md.
 
 Usage:
     python scripts/update_readme_mqtt.py                  # update all services
@@ -15,6 +16,10 @@ import sys
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MQTT_SECTION_HEADER = "## MQTT"
+
+# svc_description only needs the stdlib, so it's importable without the services' deps
+sys.path.insert(0, os.path.join(PROJECT_DIR, "zzmw_lib"))
+from zzmw_lib.svc_description import load_svc_meta, normalize  # pylint: disable=wrong-import-position
 
 
 def _module_constants(tree):
@@ -107,26 +112,55 @@ def extract_mqtt_description(py_path):
     return None
 
 
-def format_params_table(params):
-    """Format a params/payload dict as a markdown table."""
-    if not params:
-        return "_No parameters._\n"
-    if isinstance(params, str):
-        return f"{params}\n"
-    if isinstance(params, list):
+def load_mqtt_description(svc_dir):
+    """The service's description in svc_meta.json format, or None if it has none."""
+    desc = load_svc_meta(svc_dir)
+    if desc is None:
+        py_path = os.path.join(svc_dir, f"{os.path.basename(svc_dir)}.py")
+        desc = extract_mqtt_description(py_path)
+        if desc is None:
+            return None
+        # Values the service computes at runtime can't be read from its source, and come back as None
+        desc = {k: v for k, v in desc.items() if v is not None}
+    return normalize(desc)
+
+
+def format_payload_table(payload):
+    """Format a payload example as a markdown table."""
+    if not payload:
+        return "_No payload._\n"
+    if isinstance(payload, str):
+        return f"{payload}\n"
+    if isinstance(payload, list):
         # payload is an example list (e.g. get_history_reply), show as-is
-        return f"Payload: `{params}`\n"
-    lines = ["| Param | Description |", "|-------|-------------|"]
-    for k, v in params.items():
+        return f"Payload: `{payload}`\n"
+    lines = ["| Field | Description |", "|-------|-------------|"]
+    for k, v in payload.items():
         lines.append(f"| `{k}` | {v} |")
     return "\n".join(lines) + "\n"
 
 
+def format_params_table(params):
+    """Format (normalized) command params as a markdown table."""
+    if not params:
+        return "_No parameters._\n"
+    lines = ["| Param | Description |", "|-------|-------------|"]
+    for name, param in params.items():
+        desc = param["description"]
+        values = param.get("values")
+        if isinstance(values, list):
+            desc += f" (one of: {', '.join(values)})"
+        elif values:
+            desc += f" (one of: `{values}`)"
+        lines.append(f"| `{name}` | {desc} |")
+    return "\n".join(lines) + "\n"
+
+
 def format_mqtt_section(svc_topic, desc):
-    """Format the MQTT description dict as a markdown section."""
+    """Format a (normalized) description as a markdown section."""
     lines = [MQTT_SECTION_HEADER, "", f"**Topic:** `{svc_topic}`", ""]
 
-    commands = desc.get("commands", {})
+    commands = desc["commands"]
     if commands:
         lines.append("### Commands")
         lines.append("")
@@ -135,9 +169,16 @@ def format_mqtt_section(svc_topic, desc):
             lines.append("")
             lines.append(info["description"])
             lines.append("")
-            lines.append(format_params_table(info.get("params", {})))
+            lines.append(format_params_table(info["params"]))
+            reply = info.get("reply")
+            if reply is not None:
+                lines.append(f"Reply on `{cmd}_reply`: {reply['description']}")
+                lines.append("")
+                payload = reply.get("payload", {})
+                if payload:
+                    lines.append(format_payload_table(payload))
 
-    announcements = desc.get("announcements", {})
+    announcements = desc["announcements"]
     if announcements:
         lines.append("### Announcements")
         lines.append("")
@@ -148,7 +189,7 @@ def format_mqtt_section(svc_topic, desc):
             lines.append("")
             payload = info.get("payload", {})
             if payload:
-                lines.append(format_params_table(payload))
+                lines.append(format_payload_table(payload))
 
     return "\n".join(lines).rstrip() + "\n"
 
@@ -213,9 +254,9 @@ def process_service(svc_dir):
         print(f"  SKIP {svc_name}: no README.md")
         return False
 
-    desc = extract_mqtt_description(py_path)
+    desc = load_mqtt_description(svc_dir)
     if desc is None:
-        print(f"  SKIP {svc_name}: no get_mqtt_description()")
+        print(f"  SKIP {svc_name}: no svc_meta.json or get_mqtt_description()")
         return False
 
     topic = get_svc_topic(py_path)
