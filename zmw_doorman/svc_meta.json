@@ -1,5 +1,5 @@
 {
-  "description": "Door+doorbell manager. Orchestrates door events from a Reolink camera and contact sensor. Plays the doorbell and door open chimes, sends photos over SMS (visitors at the door, with their face when ZmwVisitorDetect has one), manages door-open lights scene",
+  "description": "Door+doorbell manager. Orchestrates door events from a Reolink camera and contact sensor. Plays the doorbell, and arriving or leaving chimes when the door opens (from faces, phones and rings), welcomes known people back, sends photos over SMS (visitors at the door, with their face when ZmwVisitorDetect has one; who arrived), manages door-open lights scene",
   "reads_mqtt_topic": [
     "zmw_reolink_cams",
     "zmw_contactmon",

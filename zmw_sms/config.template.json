@@ -6,7 +6,8 @@
   "service_filter": [
     {"doorbell": "whatsapp"},
     {"door_motion": "whatsapp"},
-    {"door_visitor": "whatsapp"}
+    {"door_visitor": "whatsapp"},
+    {"door_arrival": "whatsapp"}
   ],
 
   "COMMENT": "How many sent, and received, SMS are kept in the service's history",

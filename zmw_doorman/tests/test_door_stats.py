@@ -158,24 +158,37 @@ class TestDoorStats:
         assert record.start_time == 2000.0
         assert record.duration_secs == 3.0
 
-    def test_door_open_keeps_presence_signals_in_history_and_state(self):
-        """The presence signals at a door opening are in its history row, and persisted"""
-        presence = {'phones_home': [{'user': 'Alice', 'joined_secs_ago': 40}], 'person_seen': None,
-                    'people_identified': []}
+    def test_door_decision_is_in_history_and_state(self):
+        """A door opening's decision is in its history row, and persisted"""
+        decision = {'event': 'arriving', 'people': ['Alice'], 'chime': 'arriving', 'evidence': {}}
         with patch('door_stats.runtime_state_cache_set') as cache_set:
             stats = DoorStats(self.scheduler)
-            stats.record_door_open(presence)
+            stats.record_door_open()
+            stats.record_door_decision(decision)
             stats.record_door_close()
             saved = cache_set.call_args[0][1]
 
         rows = [e for e in stats.get_stats()['history'] if e['event_type'] == 'door_open']
-        assert rows[0]['presence'] == presence
-        assert saved['door_open_events'][0]['presence'] == presence
+        assert rows[0]['decision'] == decision
+        assert saved['door_open_events'][0]['decision'] == decision
 
         # Restored after a restart
         with patch('door_stats.runtime_state_cache_get', return_value=saved):
             restored = DoorStats(self.scheduler)
-        assert restored._door_open_events[0].presence == presence
+        assert restored._door_open_events[0].decision == decision
+
+    def test_door_decision_after_the_door_closed(self):
+        """Decided a few seconds after opening: the door may be closed by then"""
+        stats = DoorStats(self.scheduler)
+        stats.record_door_open()
+        stats.record_door_close()
+        stats.record_door_decision({'event': 'leaving'})
+        assert stats._door_open_events[-1].decision == {'event': 'leaving'}
+
+    def test_door_decision_without_door_opening_is_ignored(self):
+        stats = DoorStats(self.scheduler)
+        stats.record_door_decision({'event': 'leaving'})  # Should not raise
+        assert len(stats._door_open_events) == 0
 
     def test_record_door_close_without_open_is_noop(self):
         """Door close without open does nothing"""

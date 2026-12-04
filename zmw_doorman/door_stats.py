@@ -42,8 +42,8 @@ class DoorOpenRecord:
     """Record of a door open event."""
     start_time: float
     duration_secs: Optional[float] = None
-    # Presence signals when the door opened (DoorPresence.on_door_open)
-    presence: Optional[dict] = None
+    # What the door opening was (DoorPresence's decision: event, people, evidence) and the chime played
+    decision: Optional[dict] = None
 
 
 class DoorStats:
@@ -104,7 +104,7 @@ class DoorStats:
             )
             self._door_open_events = deque(
                 (DoorOpenRecord(start_time=r["start_time"], duration_secs=r.get("duration_secs"),
-                                presence=r.get("presence"))
+                                decision=r.get("decision"))
                  for r in cached.get("door_open_events", [])),
                 maxlen=self.MAX_HISTORY_SIZE
             )
@@ -145,7 +145,7 @@ class DoorStats:
                 for r in self._motion_events
             ],
             "door_open_events": [
-                {"start_time": r.start_time, "duration_secs": r.duration_secs, "presence": r.presence}
+                {"start_time": r.start_time, "duration_secs": r.duration_secs, "decision": r.decision}
                 for r in self._door_open_events
             ],
             "visitors": [
@@ -195,13 +195,22 @@ class DoorStats:
         self._motion_in_progress = None
         self._save_state()
 
-    def record_door_open(self, presence: Optional[dict] = None):
-        """Record the start of a door open event, with the presence signals at the time."""
+    def record_door_open(self):
+        """Record the start of a door open event."""
         if self._door_open_in_progress is not None:
             log.warning("Door open called but previous door open event not closed")
             self.record_door_close()
-        self._door_open_in_progress = DoorOpenRecord(start_time=time.time(), presence=presence)
+        self._door_open_in_progress = DoorOpenRecord(start_time=time.time())
         log.debug("Door opened")
+        self._save_state()
+
+    def record_door_decision(self, decision: dict):
+        """What the last door opening was. It may be decided a few seconds after it opened: maybe after it closed."""
+        record = self._door_open_in_progress or (self._door_open_events[-1] if self._door_open_events else None)
+        if record is None:
+            log.warning("Door decision without a door opening: %s", decision)
+            return
+        record.decision = decision
         self._save_state()
 
     def record_door_close(self):
@@ -262,7 +271,7 @@ class DoorStats:
                 "event_type": "door_open",
                 "time": r.start_time,
                 "duration_secs": r.duration_secs,
-                "presence": r.presence,
+                "decision": r.decision,
             })
         for r in self._visitors:
             history.append({
@@ -290,7 +299,7 @@ class DoorStats:
                 for r in self._motion_events
             ],
             "door_open_events": [
-                {"start_time": r.start_time, "duration_secs": r.duration_secs, "presence": r.presence}
+                {"start_time": r.start_time, "duration_secs": r.duration_secs, "decision": r.decision}
                 for r in self._door_open_events
             ],
             "visitors": [

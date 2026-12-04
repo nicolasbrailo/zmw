@@ -1,14 +1,18 @@
-""" Manages the door's sounds: rings, open door chimes, welcoming a user back
+""" Manages the door's sounds: rings, the chime when the door opens (arriving, leaving, or the generic one, as
+DoorPresence decided), and welcoming known people back
 
 ZmwContactmon can play chimes for sensors, but we manage the door here so that we can merge it with presence data (camera, wifi).
 Skipping chimes here (web UI or MQTT) is relayed to ZmwContactmon, so that it may also skip chimes at the same time. This is one
-way, we don't listen for ZmwContactmon's skips, should someone set it there. Doorbell rings are never skipped.
+way, we don't listen for ZmwContactmon's skips, should someone set it there. Skipping chimes skips the door's chimes
+and welcomes; doorbell rings are never skipped.
 """
 import os
 import time
 from datetime import datetime
 
 from zzmw_lib.logs import build_logger
+
+from door_presence import ANSWERING_DOOR, ARRIVING, LIKELY_LEAVING, LEAVING
 
 log = build_logger("DoorChimes")
 
@@ -21,8 +25,8 @@ class DoorChimes:
     def __init__(self, cfg, www_path, public_url_base, message_svc, now=time.time):
         """
         Args:
-            cfg: Service config (door_open_chime, door_chime_volume, doorbell_announce_sound,
-                 doorbell_announce_volume, chime_skip_secs)
+            cfg: Service config (door_open_chime, door_arriving_chime, door_leaving_chime, door_chime_volume,
+                 doorbell_announce_sound, doorbell_announce_volume, chime_skip_secs)
             www_path: Local dir served at public_url_base; chimes configured as /file.mp3 are looked up here
             public_url_base: Public URL of www_path
             message_svc: fn(svc_name, cmd, payload), to message other services
@@ -33,8 +37,13 @@ class DoorChimes:
         self._message_svc = message_svc
         self._now = now
 
-        self._chime_door_open_url = self._chime_url(cfg, 'door_open_chime')
-        self._chime_door_open_vol = cfg['door_chime_volume']
+        # Chime name (for the history) -> URL
+        self._chime_door_urls = {
+            'door_open': self._chime_url(cfg, 'door_open_chime'),
+            'arriving': self._chime_url(cfg, 'door_arriving_chime'),
+            'leaving': self._chime_url(cfg, 'door_leaving_chime'),
+        }
+        self._chime_door_vol = cfg['door_chime_volume']
         self._chime_doorbell_url = self._chime_url(cfg, 'doorbell_announce_sound')
         self._chime_doorbell_vol = cfg['doorbell_announce_volume']
 
@@ -54,15 +63,28 @@ class DoorChimes:
             raise ValueError(f"{cfg_key} '{path}' is not a file in {self._www_path}")
         return self._public_url_base + path
 
-    def play_door_open(self):
-        if self._chime_door_open_url is None:
-            return
+    def play_for_decision(self, decision):
+        """The door opened, and DoorPresence decided what it was. Plays its chime, and welcomes the known people back.
+        Returns the chime played (door_open, arriving or leaving), or None if none was (skipping chimes, or no URL)."""
+        event = decision['event']
+        if event == ARRIVING:
+            chime = 'arriving'
+        elif event == ANSWERING_DOOR:
+            # Someone at home answers the door: only an arrival if known people are coming in
+            chime = 'arriving' if decision['welcome'] else 'door_open'
+        elif event in (LIKELY_LEAVING, LEAVING):
+            chime = 'leaving'
+        else:
+            chime = 'door_open'
         if self._skip_remaining_secs() > 0:
-            log.info("Skipping chimes, not playing door open chime")
-            return
-        log.info("Door open, playing chime '%s'", self._chime_door_open_url)
-        self._message_svc("ZmwSpeakerAnnounce", "play_asset", {'vol': self._chime_door_open_vol,
-                                                               'public_www': self._chime_door_open_url})
+            log.info("Skipping chimes, not playing the %s chime", chime)
+            return None
+        url = self._chime_door_urls[chime]
+        if url is not None:
+            log.info("Door open (%s), playing %s chime '%s'", decision['event'], chime, url)
+            self._message_svc("ZmwSpeakerAnnounce", "play_asset", {'vol': self._chime_door_vol, 'public_www': url})
+        self.play_welcome(decision['welcome'])
+        return chime if url is not None else None
 
     def play_doorbell_ring(self):
         if self._chime_doorbell_url is None:
@@ -71,12 +93,14 @@ class DoorChimes:
         self._message_svc("ZmwSpeakerAnnounce", "play_asset", {'vol': self._chime_doorbell_vol,
                                                                'public_www': self._chime_doorbell_url})
 
-    def play_welcome(self, user):
-        """A user just came home through the door"""
-        if self._skip_remaining_secs() > 0:
-            log.info("Skipping chimes, not welcoming %s", user)
+    def play_welcome(self, names):
+        """Known people just came home through the door"""
+        if not names:
             return
-        self._message_svc("ZmwSpeakerAnnounce", "tts", {"msg": f"Welcome back, {user}", "lang": "en"})
+        if self._skip_remaining_secs() > 0:
+            log.info("Skipping chimes, not welcoming %s", names)
+            return
+        self._message_svc("ZmwSpeakerAnnounce", "tts", {"msg": f"Welcome back, {', '.join(names)}", "lang": "en"})
 
     def _skip_remaining_secs(self):
         return max(self._skip_until - self._now(), 0)

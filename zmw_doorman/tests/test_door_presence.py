@@ -1,7 +1,7 @@
 """Unit tests for door_presence.py"""
 import pytest
 
-from door_presence import DoorPresence
+from door_presence import DoorPresence, ANSWERING_DOOR, ARRIVING, UNKNOWN, LIKELY_LEAVING, LEAVING, UNKNOWN_PERSON
 
 
 class FakeClock:
@@ -12,223 +12,309 @@ class FakeClock:
         return self.t
 
 
-class TestDoorPresence:
-    def setup_method(self):
-        self.clock = FakeClock()
-        self.welcomed = []
-        self.presence = DoorPresence({'presence_correlation_window_secs': 60}, self.welcomed.append,
-                                     now=self.clock.now)
-
-    def home(self, user):
-        self.presence.on_user_home({'user': user, 'device_hostname': f'{user}-phone'})
-
-    def away(self, user):
-        self.presence.on_user_away({'user': user, 'device_hostname': f'{user}-phone'})
-
-    def test_window_is_required(self):
-        with pytest.raises(KeyError):
-            DoorPresence({}, self.welcomed.append)
-
-    def test_phone_after_door_open_is_welcomed(self):
-        self.presence.on_door_open()
-        self.clock.t += 30
-        self.home('Alice')
-        assert self.welcomed == ['Alice']
-
-    def test_phone_long_after_door_open_is_not_welcomed(self):
-        self.presence.on_door_open()
-        self.clock.t += 61
-        self.home('Alice')
-        assert self.welcomed == []
-
-    def test_phone_without_door_open_is_not_welcomed(self):
-        self.home('Alice')
-        assert self.welcomed == []
-
-    def test_phone_before_door_open_is_not_welcomed(self):
-        """The door already chimed when it opened"""
-        self.home('Alice')
-        self.clock.t += 30
-        self.presence.on_door_open()
-        assert self.welcomed == []
-
-    def test_door_open_is_matched_to_one_user(self):
-        self.presence.on_door_open()
-        self.home('Alice')
-        self.home('Bob')
-        assert self.welcomed == ['Alice']
-
-    def test_door_open_matched_to_an_earlier_phone_doesnt_welcome_the_next(self):
-        self.home('Alice')
-        self.presence.on_door_open()
-        self.home('Bob')
-        assert self.welcomed == []
-
-    def test_user_arrival_is_matched_to_one_door_open(self):
-        """Alice's phone matched the first door open: the next door open is unexplained, and welcomes the next phone"""
-        self.home('Alice')
-        self.presence.on_door_open()
-        self.clock.t += 5
-        self.presence.on_door_open()
-        self.home('Bob')
-        assert self.welcomed == ['Bob']
-
-    def test_user_away_forgets_their_arrival(self):
-        self.home('Alice')
-        self.away('Alice')
-        self.presence.on_door_open()
-        self.home('Bob')
-        assert self.welcomed == ['Bob']
-
-    def test_messages_without_user_are_ignored(self):
-        self.presence.on_door_open()
-        self.presence.on_user_home({})
-        self.presence.on_user_away({})
-        assert self.welcomed == []
-        self.home('Alice')
-        assert self.welcomed == ['Alice']
-
-
-def person(t, sid='s1', night=False, trigger='motion'):
-    return {'session_id': sid, 'cam_alias': 'doorbell', 'trigger': trigger, 'timestamp': t,
+def person(t, sid='s1', night=False, trigger='motion', into_session=0):
+    return {'session_id': sid, 'cam_alias': 'doorbell', 'trigger': trigger, 'timestamp': t, 't': into_session,
             'day_night': 'night' if night else 'day'}
 
 
-def identified(t, vid='visitor_3', name='Alice', sid='s1'):
-    return {**person(t, sid), 'visitor_id': vid, 'name': name}
+def known_face(t, vid='visitor_3', name='Alice', sid='s1', img='/shared/alice.jpg', into_session=0):
+    return {**person(t, sid, into_session=into_session), 'visitor_id': vid, 'name': name, 'notify_img_path': img}
 
 
-class TestDoorPresenceSignals:
+def unknown_face(t, sid='s1', img='/shared/unknown.jpg'):
+    return {**person(t, sid), 'closest': None, 'notify_img_path': img}
+
+
+class TestDoorPresence:
     def setup_method(self):
         self.clock = FakeClock()
-        self.presence = DoorPresence({'presence_correlation_window_secs': 60}, lambda user: None,
-                                     now=self.clock.now)
+        self.decisions = []
+        self.welcomed = []
+        self.presence = DoorPresence({'presence_correlation_window_secs': 60}, self.decisions.append,
+                                     self.welcomed.append, now=self.clock.now)
 
-    def signals(self):
-        return self.presence.get_signals()
+    def phone(self, user):
+        self.presence.on_user_home({'user': user, 'device_hostname': f'{user}-phone'})
 
-    def test_no_signals(self):
-        assert self.signals() == {'phones_home': {}, 'person_seen': None, 'people_identified': {}}
+    def seen(self, subtopic, msg):
+        self.presence.on_visitor_event(subtopic, msg)
 
-    def test_phones_home_and_when_they_joined(self):
-        self.presence.on_user_home({'user': 'Alice'})
+    def open_door(self):
+        """Opens the door; it's decided at once"""
+        n = len(self.decisions)
+        self.presence.on_door_open()
+        assert len(self.decisions) == n + 1
+        return self.decisions[-1]
+
+    def test_window_is_required(self):
+        with pytest.raises(KeyError):
+            DoorPresence({}, self.decisions.append, self.welcomed.append)
+
+    # Leaving
+
+    def test_nothing_seen_is_leaving(self):
+        decision = self.open_door()
+        assert decision['event'] == LEAVING
+        assert decision['people'] == [] and decision['welcome'] == []
+
+    def test_person_seen_earlier_by_day_is_likely_leaving(self):
+        self.seen('on_person_detected', person(970.0))
+        assert self.open_door()['event'] == LIKELY_LEAVING
+
+    def test_signals_older_than_the_window_dont_count(self):
+        self.seen('on_face_identified', known_face(939.0))
+        self.phone('Bob')
+        self.clock.t += 61
+        self.presence.on_ring()
+        decision = self.open_door()
+        # Only the ring (just now) counts: the face and the phone are 61+ seconds old
+        assert decision['event'] == ANSWERING_DOOR
+        assert decision['welcome'] == []
+
+    # Arriving
+
+    def test_known_face_is_arriving_and_welcomed(self):
+        self.seen('on_face_identified', known_face(990.0))
+        decision = self.open_door()
+        assert decision['event'] == ARRIVING
+        assert decision['people'] == ['Alice'] and decision['welcome'] == ['Alice']
+        assert decision['img'] == '/shared/alice.jpg'
+
+    def test_unknown_face_is_arriving_but_not_welcomed(self):
+        self.seen('on_face_detected', unknown_face(990.0))
+        decision = self.open_door()
+        assert decision['event'] == ARRIVING
+        assert decision['people'] == [UNKNOWN_PERSON] and decision['welcome'] == []
+        assert decision['img'] == '/shared/unknown.jpg'
+
+    def test_known_and_unknown_faces(self):
+        self.seen('on_face_identified', known_face(990.0))
+        self.seen('on_face_detected', unknown_face(991.0))
+        decision = self.open_door()
+        assert decision['people'] == ['Alice', UNKNOWN_PERSON] and decision['welcome'] == ['Alice']
+
+    def test_phone_joined_before_is_arriving(self):
+        self.phone('Alice')
+        self.clock.t += 30
+        decision = self.open_door()
+        assert decision['event'] == ARRIVING and decision['welcome'] == ['Alice']
+        # No face: nothing to picture
+        assert decision['img'] is None
+
+    def test_phone_and_face_of_the_same_person_are_one(self):
+        self.phone('Alice')
+        self.seen('on_face_identified', known_face(995.0))
+        assert self.open_door()['people'] == ['Alice']
+
+    def test_person_seen_just_before_is_arriving(self):
+        self.seen('on_person_detected', person(992.0))
+        decision = self.open_door()
+        assert decision['event'] == ARRIVING
+        assert decision['people'] == [UNKNOWN_PERSON] and decision['welcome'] == []
+
+    def test_person_seen_earlier_at_night_is_unknown(self):
+        self.seen('on_person_detected', person(970.0, night=True))
+        decision = self.open_door()
+        assert decision['event'] == UNKNOWN
+        assert decision['welcome'] == []
+
+    def test_several_people_get_the_first_motion_snapshot(self):
+        self.presence.on_motion('/snaps/first.jpg')
+        self.clock.t += 5
+        self.presence.on_motion('/snaps/second.jpg')
+        self.seen('on_face_identified', known_face(1004.0))
+        self.seen('on_face_identified', known_face(1004.5, vid='visitor_5', name='Bob', img='/shared/bob.jpg'))
+        decision = self.open_door()
+        assert decision['people'] == ['Alice', 'Bob']
+        assert decision['img'] == '/snaps/first.jpg'
+
+    def test_several_people_without_snapshot_get_a_face(self):
+        self.seen('on_face_identified', known_face(995.0))
+        self.seen('on_face_detected', unknown_face(996.0))
+        assert self.open_door()['img'] == '/shared/alice.jpg'
+
+    # Answering the door
+
+    def test_ring_is_answering_door(self):
+        self.presence.on_ring()
+        self.seen('on_face_detected', unknown_face(1000.0))
+        self.clock.t += 20
+        decision = self.open_door()
+        assert decision['event'] == ANSWERING_DOOR
+        assert decision['welcome'] == []
+
+    def test_known_person_who_rang_is_welcomed(self):
+        self.seen('on_face_identified', known_face(995.0, name='Bob', vid='visitor_5'))
+        self.presence.on_ring()
+        decision = self.open_door()
+        assert decision['event'] == ANSWERING_DOOR
+        assert decision['welcome'] == ['Bob']
+
+    # Signals are used up by the door opening they explain
+
+    def test_door_opening_again_isnt_explained_by_the_same_signals(self):
+        self.seen('on_face_identified', known_face(995.0))
+        assert self.open_door()['event'] == ARRIVING
+        self.clock.t += 30
+        assert self.open_door()['event'] == LEAVING
+
+    def test_new_session_after_a_door_opening_counts(self):
+        self.seen('on_face_identified', known_face(995.0, sid='s1'))
+        self.open_door()
+        self.clock.t += 61
+        self.seen('on_face_identified', known_face(1060.0, vid='visitor_5', name='Bob', sid='s2', into_session=5))
+        assert self.open_door()['welcome'] == ['Bob']
+
+    def test_ring_is_used_once(self):
+        self.presence.on_ring()
+        assert self.open_door()['event'] == ANSWERING_DOOR
         self.clock.t += 10
-        self.presence.on_user_home({'user': 'Bob'})
-        assert self.signals()['phones_home'] == {'Alice': 1000.0, 'Bob': 1010.0}
+        assert self.open_door()['event'] == LEAVING
 
-    def test_phone_away_is_not_home(self):
-        self.presence.on_user_home({'user': 'Alice'})
+    def test_phone_join_is_used_once(self):
+        self.phone('Alice')
+        assert self.open_door()['welcome'] == ['Alice']
+        self.clock.t += 10
+        assert self.open_door()['event'] == LEAVING
+
+    # Late faces and phones: they welcome, they don't change the decision
+
+    def test_face_reported_after_the_door_opened_is_welcomed(self):
+        """Seen before the door opened (its session started before), reported after: the chime already played"""
+        assert self.open_door()['event'] == LEAVING
+        self.clock.t += 2
+        self.seen('on_face_identified', known_face(1000.5, into_session=3))
+        assert self.welcomed == [['Alice']]
+
+    def test_late_face_of_a_session_used_by_the_door_opening_is_welcomed(self):
+        self.seen('on_person_detected', person(995.0, sid='s1'))
+        assert self.open_door()['event'] == ARRIVING
+        self.clock.t += 2
+        self.seen('on_face_identified', known_face(1001.0, sid='s1', into_session=6))
+        assert self.welcomed == [['Alice']]
+
+    def test_late_unknown_face_isnt_welcomed(self):
+        self.open_door()
+        self.seen('on_face_detected', {**unknown_face(1000.5), 't': 3})
+        assert self.welcomed == []
+
+    def test_session_started_after_the_door_opened_is_someone_leaving(self):
+        """Seen walking out: not welcomed, and it doesn't explain the next door opening"""
+        self.open_door()
+        self.clock.t += 5
+        self.seen('on_face_identified', known_face(1005.0, into_session=1))
+        assert self.welcomed == []
+        self.clock.t += 20
+        assert self.open_door()['event'] == LEAVING
+
+    def test_late_face_long_after_the_door_opened_is_for_the_next_opening(self):
+        self.open_door()
+        self.clock.t += 61
+        self.seen('on_face_identified', known_face(1061.0, sid='s2', into_session=1))
+        assert self.welcomed == []
+        assert self.open_door()['welcome'] == ['Alice']
+
+    def test_phone_joining_after_the_door_opened_is_welcomed_late(self):
+        self.open_door()
+        self.clock.t += 30
+        self.phone('Alice')
+        assert self.welcomed == [['Alice']]
+
+    def test_phone_joining_long_after_the_door_opened_isnt_welcomed(self):
+        self.open_door()
+        self.clock.t += 61
+        self.phone('Alice')
+        assert self.welcomed == []
+
+    def test_phone_of_someone_welcomed_doesnt_explain_the_next_opening(self):
+        self.seen('on_face_identified', known_face(995.0))
+        self.open_door()
+        self.clock.t += 20
+        self.phone('Alice')
+        assert self.welcomed == []
+        self.clock.t += 20
+        assert self.open_door()['event'] == LEAVING
+
+    # Greetings: at most once every 30 minutes per person
+
+    def test_greeting_isnt_repeated_within_30_minutes(self):
+        self.seen('on_face_identified', known_face(995.0, sid='s1'))
+        assert self.open_door()['welcome'] == ['Alice']
+        self.clock.t += 600
+        self.seen('on_face_identified', known_face(1599.0, sid='s2'))
+        decision = self.open_door()
+        # Still an arrival (the chime plays), but not welcomed again
+        assert decision['event'] == ARRIVING and decision['people'] == ['Alice']
+        assert decision['welcome'] == []
+
+    def test_greeting_is_repeated_after_30_minutes(self):
+        self.seen('on_face_identified', known_face(995.0, sid='s1'))
+        self.open_door()
+        self.clock.t += 1801
+        self.seen('on_face_identified', known_face(2800.0, sid='s2'))
+        assert self.open_door()['welcome'] == ['Alice']
+
+    def test_greeting_cooloff_is_per_person(self):
+        self.seen('on_face_identified', known_face(995.0, sid='s1'))
+        self.open_door()
+        self.clock.t += 60
+        self.seen('on_face_identified', known_face(1059.0, sid='s2'))
+        self.seen('on_face_identified', known_face(1059.0, vid='visitor_5', name='Bob', sid='s2'))
+        assert self.open_door()['welcome'] == ['Bob']
+
+    def test_late_welcomes_respect_the_cooloff(self):
+        self.seen('on_face_identified', known_face(995.0, sid='s1'))
+        self.open_door()
+        self.clock.t += 300
+        self.open_door()
+        self.clock.t += 10
+        self.phone('Alice')
+        assert self.welcomed == []
+
+    # Other signals
+
+    def test_phone_away_isnt_arriving(self):
+        self.phone('Alice')
         self.presence.on_user_away({'user': 'Alice'})
-        assert self.signals()['phones_home'] == {}
+        assert self.open_door()['event'] == LEAVING
 
-    def test_phone_stays_home_after_its_arrival_is_matched_to_a_door_open(self):
-        self.presence.on_user_home({'user': 'Alice'})
-        self.presence.on_door_open()
-        assert self.signals()['phones_home'] == {'Alice': 1000.0}
+    def test_phones_home_are_in_the_evidence(self):
+        self.phone('Alice')
+        self.clock.t += 100
+        decision = self.open_door()
+        assert decision['event'] == LEAVING
+        assert decision['evidence']['phones_home'] == ['Alice']
 
-    def test_phone_joining_after_door_open_is_home(self):
-        self.presence.on_door_open()
-        self.presence.on_user_home({'user': 'Alice'})
-        assert self.signals()['phones_home'] == {'Alice': 1000.0}
-
-    def test_person_seen_uses_the_camera_time(self):
-        self.presence.on_visitor_event('on_person_detected', person(990.0, night=True))
-        assert self.signals()['person_seen'] == {'t': 990.0, 'session_id': 's1', 'day_night': 'night'}
-
-    def test_person_seen_without_timestamp_uses_now(self):
-        msg = person(None)
-        del msg['timestamp']
-        self.presence.on_visitor_event('on_person_detected', msg)
-        assert self.signals()['person_seen']['t'] == 1000.0
-
-    def test_latest_person_seen_wins(self):
-        self.presence.on_visitor_event('on_person_detected', person(990.0, sid='s1'))
-        self.presence.on_visitor_event('on_person_detected', person(995.0, sid='s2'))
-        assert self.signals()['person_seen']['session_id'] == 's2'
-
-    def test_known_face_is_identified_and_is_a_person_seen(self):
-        self.presence.on_visitor_event('on_face_identified', identified(995.0))
-        assert self.signals()['people_identified'] == {
-            'visitor_3': {'t': 995.0, 'name': 'Alice', 'session_id': 's1'}}
-        assert self.signals()['person_seen']['t'] == 995.0
-
-    def test_face_doesnt_move_person_seen_back_in_time(self):
-        self.presence.on_visitor_event('on_person_detected', person(998.0, sid='s2'))
-        self.presence.on_visitor_event('on_face_identified', identified(995.0, sid='s1'))
-        assert self.signals()['person_seen']['session_id'] == 's2'
-
-    def test_unrecognised_face_is_unknown(self):
-        self.presence.on_visitor_event('on_face_detected', person(995.0))
-        assert self.signals()['people_identified'] == {
-            'unknown': {'t': 995.0, 'name': None, 'session_id': 's1'}}
-
-    def test_each_person_keeps_their_last_sighting(self):
-        self.presence.on_visitor_event('on_face_identified', identified(990.0, vid='visitor_3', name='Alice'))
-        self.presence.on_visitor_event('on_face_identified', identified(995.0, vid='visitor_5', name='Bob'))
-        self.presence.on_visitor_event('on_face_identified', identified(999.0, vid='visitor_3', name='Alice'))
-        people = self.signals()['people_identified']
-        assert people['visitor_3']['t'] == 999.0
-        assert people['visitor_5']['t'] == 995.0
+    def test_evidence_times_are_seconds_before_the_door_opened(self):
+        self.phone('Alice')
+        self.clock.t += 40
+        self.presence.on_ring()
+        self.seen('on_person_detected', person(1032.0, sid='s2'))
+        self.seen('on_face_identified', known_face(1035.4, sid='s2'))
+        self.clock.t += 5
+        evidence = self.open_door()['evidence']
+        assert evidence['phones_joined'] == [{'user': 'Alice', 'secs_before': 45}]
+        assert evidence['ring_secs_before'] == 5
+        assert evidence['faces'] == [{'who': 'visitor_3', 'name': 'Alice', 'secs_before': 10, 'session_id': 's2'}]
+        assert evidence['person'] == {'secs_before': 10, 'day_night': 'day', 'session_id': 's2'}
 
     def test_injected_sessions_are_ignored(self):
-        self.presence.on_visitor_event('on_person_detected', person(995.0, trigger='injected'))
-        self.presence.on_visitor_event('on_face_identified', {**identified(995.0), 'trigger': 'injected'})
-        assert self.signals()['person_seen'] is None
-        assert self.signals()['people_identified'] == {}
+        self.seen('on_face_identified', {**known_face(995.0), 'trigger': 'injected'})
+        self.seen('on_person_detected', person(995.0, trigger='injected'))
+        assert self.open_door()['event'] == LEAVING
 
     def test_other_visitor_events_are_ignored(self):
-        self.presence.on_visitor_event('on_new_frequent_visitor', identified(995.0))
-        assert self.signals()['people_identified'] == {}
+        self.seen('on_new_frequent_visitor', known_face(995.0))
+        assert self.open_door()['event'] == LEAVING
 
-    def test_door_open_logs_signals_without_changing_them(self):
-        self.presence.on_user_home({'user': 'Alice'})
-        self.presence.on_visitor_event('on_face_identified', identified(995.0))
-        before = self.signals()
-        self.presence.on_door_open()
-        assert self.signals() == before
+    def test_messages_without_user_are_ignored(self):
+        self.presence.on_user_home({})
+        self.presence.on_user_away({})
+        assert self.open_door()['event'] == LEAVING
 
-    def test_sightings_are_forgotten_after_10_minutes(self):
-        self.presence.on_visitor_event('on_face_identified', identified(1000.0))
+    def test_signals_are_forgotten_after_10_minutes(self):
+        self.seen('on_face_identified', known_face(1000.0))
+        self.presence.on_motion('/snaps/a.jpg')
         self.clock.t += 601
         self.presence.on_door_open()
-        assert self.signals()['person_seen'] is None
-        assert self.signals()['people_identified'] == {}
-
-    def test_recent_sightings_are_kept(self):
-        self.presence.on_visitor_event('on_face_identified', identified(1000.0, vid='visitor_3'))
-        self.clock.t += 500
-        self.presence.on_visitor_event('on_face_identified', identified(1500.0, vid='visitor_5', name='Bob'))
-        self.clock.t += 200
-        # visitor_3 was seen 700s ago, visitor_5 200s ago
-        self.presence.on_door_open()
-        assert list(self.signals()['people_identified']) == ['visitor_5']
-        assert self.signals()['person_seen']['t'] == 1500.0
-
-    def test_phones_dont_expire(self):
-        self.presence.on_user_home({'user': 'Alice'})
-        self.clock.t += 86400
-        self.presence.on_door_open()
-        assert self.signals()['phones_home'] == {'Alice': 1000.0}
-
-    def test_door_open_returns_snapshot_relative_to_now(self):
-        self.presence.on_user_home({'user': 'Alice'})
-        self.clock.t += 40
-        self.presence.on_visitor_event('on_person_detected', person(1030.0, sid='s2'))
-        self.presence.on_visitor_event('on_face_identified', identified(1032.0, sid='s2'))
-        self.presence.on_visitor_event('on_face_detected', person(1035.4, sid='s2'))
-        assert self.presence.on_door_open() == {
-            'phones_home': [{'user': 'Alice', 'joined_secs_ago': 40}],
-            'person_seen': {'secs_ago': 5, 'day_night': 'day', 'session_id': 's2'},
-            'people_identified': [
-                {'who': 'visitor_3', 'name': 'Alice', 'secs_ago': 8, 'session_id': 's2'},
-                {'who': 'unknown', 'name': None, 'secs_ago': 5, 'session_id': 's2'},
-            ],
-        }
-
-    def test_door_open_snapshot_without_signals(self):
-        assert self.presence.on_door_open() == {'phones_home': [], 'person_seen': None, 'people_identified': []}
-
-    def test_door_open_returns_snapshot_when_matched_to_a_phone(self):
-        self.presence.on_user_home({'user': 'Alice'})
-        snapshot = self.presence.on_door_open()
-        assert snapshot['phones_home'] == [{'user': 'Alice', 'joined_secs_ago': 0}]
+        assert self.presence._sightings == [] and self.presence._motion_snaps == []

@@ -173,3 +173,31 @@ class TestVisitorNotifier:
         self.ev('on_person_detected', {'no': 'session'})
         self.clock.advance(6)
         assert not self.sent
+
+
+class TestArrivalNotification:
+    def setup_method(self):
+        self.clock = FakeClock()
+        self.arrivals = []
+        self.notifier = VisitorNotifier(CFG, lambda path, text: None, self.clock.schedule, now=self.clock.now,
+                                        send_arrival=lambda path, text: self.arrivals.append((path, text)))
+
+    @staticmethod
+    def decision(event, people, faces, img):
+        return {'event': event, 'people': people, 'faces': faces, 'img': img}
+
+    def test_arrival_with_faces_is_sent_once(self):
+        faces = [{'who': 'visitor_3', 'name': 'Alice', 'img': '/f/alice.jpg'},
+                 {'who': 'unknown', 'name': None, 'img': '/f/unknown.jpg'}]
+        self.notifier.on_door_decision(self.decision('arriving', ['Alice', 'unknown'], faces, '/snaps/first.jpg'))
+        assert self.arrivals == [('/snaps/first.jpg', 'Arrived: Alice, someone unknown')]
+
+    def test_arrival_without_faces_isnt_sent(self):
+        self.notifier.on_door_decision(self.decision('arriving', ['Alice'], [], None))
+        assert self.arrivals == []
+
+    def test_other_decisions_arent_sent(self):
+        faces = [{'who': 'visitor_3', 'name': 'Alice', 'img': '/f/alice.jpg'}]
+        for event in ('answering_door', 'unknown', 'likely_leaving', 'leaving'):
+            self.notifier.on_door_decision(self.decision(event, ['Alice'], faces, '/f/alice.jpg'))
+        assert self.arrivals == []

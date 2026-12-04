@@ -9,11 +9,17 @@ visitor_notify_repeat_secs, so someone lingering at the door doesn't spam.
 
 A newly discovered regular visitor (on_new_frequent_visitor) is announced separately, through send_new_visitor
 (reason door_new_visitor): it's rare, and says who to name in ZmwVisitorDetect's visitor_names.
+
+When the door opens for people arriving (DoorPresence's decision), and their faces were seen, one message says who came
+in, through send_arrival (reason door_arrival). Its picture is the face's crop for one person, else the camera's first
+motion snapshot. Arrivals without a face (eg only a phone, or a person at night) aren't sent.
 """
 import threading
 import time
 
 from zzmw_lib.logs import build_logger
+
+from door_presence import ARRIVING, UNKNOWN_PERSON
 
 log = build_logger("VisitorNotifier")
 
@@ -39,7 +45,7 @@ class _Session:
 
 class VisitorNotifier:
     def __init__(self, cfg, send_photo, schedule, on_sent=lambda session_id, text: None,
-                 send_new_visitor=lambda path, text: None, now=time.time):
+                 send_new_visitor=lambda path, text: None, send_arrival=lambda path, text: None, now=time.time):
         """
         Args:
             cfg: Service config; the visitor_* keys are required (no defaults: KeyError at startup if missing)
@@ -47,6 +53,7 @@ class VisitorNotifier:
             schedule: fn(delay_secs, callback) -> cancel fn
             on_sent: fn(session_id, text), after each message sent (eg for the door history)
             send_new_visitor: fn(path, text) that announces a new regular visitor (path may be None)
+            send_arrival: fn(path, text) that announces people who came in through the door (path may be None)
             now: Clock
         """
         self._wait_secs = cfg['visitor_face_wait_secs']
@@ -55,6 +62,7 @@ class VisitorNotifier:
         self._send_photo = send_photo
         self._on_sent = on_sent
         self._send_new_visitor = send_new_visitor
+        self._send_arrival = send_arrival
         self._schedule = schedule
         self._now = now
         self._lock = threading.Lock()
@@ -83,6 +91,15 @@ class VisitorNotifier:
                 self._on_person(sid, session, msg)
             else:
                 self._on_face(session, msg)
+
+    def on_door_decision(self, decision):
+        """DoorPresence decided what a door opening was"""
+        if decision['event'] != ARRIVING or not decision['faces']:
+            return
+        names = ['someone unknown' if who == UNKNOWN_PERSON else who for who in decision['people']]
+        text = f"Arrived: {', '.join(names)}"
+        log.info("Announcing over SMS: %s", text)
+        self._send_arrival(decision['img'], text)
 
     def _announce_new_visitor(self, msg):
         name = msg.get('name') or msg.get('visitor_id')

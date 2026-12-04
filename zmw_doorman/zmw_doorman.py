@@ -48,7 +48,8 @@ class ZmwDoorman(ZmwMqttService):
         self._visitor_notifier = VisitorNotifier(
             cfg, lambda path, text: self._send_sms(path, text, 'door_visitor'),
             self._schedule, lambda session_id, text: self._door_stats.record_visitor(text, session_id),
-            send_new_visitor=lambda path, text: self._send_sms(path, text, 'door_new_visitor'))
+            send_new_visitor=lambda path, text: self._send_sms(path, text, 'door_new_visitor'),
+            send_arrival=lambda path, text: self._send_sms(path, text, 'door_arrival'))
 
         www_path = os.path.join(pathlib.Path(__file__).parent.resolve(), 'www')
         www.serve_url('/get_cams_svc_url', lambda: self._svc_url("ZmwReolinkCams"))
@@ -62,7 +63,7 @@ class ZmwDoorman(ZmwMqttService):
         # Chimes are served from our www dir, so this needs its public URL (routes take precedence over the www dir's,
         # in any order)
         self._door_chimes = DoorChimes(cfg, www_path, public_url_base, self.message_svc)
-        self._door_presence = DoorPresence(cfg, self._door_chimes.play_welcome)
+        self._door_presence = DoorPresence(cfg, self._on_door_decision, self._door_chimes.play_welcome)
         www.serve_url('/chimes_state', self._door_chimes.get_state)
         www.serve_url('/skip_chimes', self._door_chimes.skip, methods=['PUT'])
         www.serve_url('/enable_chimes', self._door_chimes.enable, methods=['PUT'])
@@ -170,17 +171,26 @@ class ZmwDoorman(ZmwMqttService):
     def on_contact_report(self, msg_topic, msg):
         if self._cfg["doorbell_contact_sensor"] in msg_topic:
             if msg["entering_non_normal"] == True:
-                self._door_chimes.play_door_open()
                 self._door_open_scene.maybe_start()
-                self._door_stats.record_door_open(self._door_presence.on_door_open())
+                self._door_stats.record_door_open()
                 self.publish_own_svc_message("on_door_opened", {})
+                # Its chime depends on who is coming or going: decided at once, in _on_door_decision
+                self._door_presence.on_door_open()
             else:
                 self._door_stats.record_door_close()
                 self.publish_own_svc_message("on_door_closed", {})
 
+    def _on_door_decision(self, decision):
+        """DoorPresence decided what a door opening was"""
+        chime = self._door_chimes.play_for_decision(decision)
+        self._visitor_notifier.on_door_decision(decision)
+        self._door_stats.record_door_decision({'event': decision['event'], 'people': decision['people'],
+                                               'chime': chime, 'evidence': decision['evidence']})
+
     def on_doorbell_ring(self, msg):
         """Handle the doorbell press as soon as it happens, before the camera has a snapshot."""
         self._door_chimes.play_doorbell_ring()
+        self._door_presence.on_ring()
 
         # The streams are passed on so that viewers (eg homeboards) can show the door without depending on the
         # camera service
@@ -206,6 +216,7 @@ class ZmwDoorman(ZmwMqttService):
         snap_path = msg.get('path_to_img')
         self._door_open_scene.pet_timer()
         self._door_stats.record_motion_start(snap_path)
+        self._door_presence.on_motion(snap_path)
 
         # Announce over own MQTT topic (before rate limiting, so subscribers always see it)
         self.publish_own_svc_message("on_motion_detected", {"snap_path": snap_path})

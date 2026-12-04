@@ -85,19 +85,24 @@ class DoorMan extends React.Component {
     return <a href="#" onClick={(ev) => { ev.preventDefault(); this.openVisitorSession(sessionId); }}>{text}</a>;
   }
 
-  // Presence signals when the door opened: phones on the network, people seen and identified by the camera before it
-  renderPresence(p) {
-    const phones = p.phones_home.map(ph => `${ph.user} (joined ${ph.joined_secs_ago}s before)`).join(', ') || 'none';
-    const person = p.person_seen ?
-      this.visitorSessionLink(p.person_seen.session_id,
-                              `${p.person_seen.secs_ago}s before (${p.person_seen.day_night})`) :
-      'not seen';
-    const faces = p.people_identified.map((f, i) => (
-      <span key={i}>{i > 0 && ', '}{this.visitorSessionLink(f.session_id, `${f.name || f.who} ${f.secs_ago}s before`)}</span>
+  // What a door opening was (DoorPresence's decision), the chime played, and the signals that decided it
+  renderDoorDecision(d) {
+    const ev = d.evidence;
+    const people = d.people.length ? `: ${d.people.join(', ')}` : '';
+    const faces = ev.faces.map((f, i) => (
+      <span key={i}>{i > 0 && ', '}{this.visitorSessionLink(f.session_id, `${f.name || f.who} ${f.secs_before}s before`)}</span>
     ));
+    const phones = ev.phones_joined.map(ph => `${ph.user} joined ${ph.secs_before}s before`).join(', ');
+    const person = ev.person &&
+      this.visitorSessionLink(ev.person.session_id, `${ev.person.secs_before}s before (${ev.person.day_night})`);
     return (
       <span>
-        Phones home: {phones}. Person: {person}. Faces: {faces.length ? faces : 'none'}.
+        <b>{d.event}{people}</b> (chime: {d.chime || 'none'}).
+        {faces.length > 0 && <> Faces: {faces}.</>}
+        {phones && <> Phones: {phones}.</>}
+        {ev.ring_secs_before !== null && <> Ring {ev.ring_secs_before}s before.</>}
+        {person && <> Person: {person}.</>}
+        {' '}Phones home: {ev.phones_home.join(', ') || 'none'}.
       </span>
     );
   }
@@ -107,7 +112,7 @@ class DoorMan extends React.Component {
       return this.visitorSessionLink(e.session_id, e.msg);
     }
     if (e.event_type === 'door_open') {
-      return e.presence ? this.renderPresence(e.presence) : '-';
+      return e.decision ? this.renderDoorDecision(e.decision) : '-';
     }
     return e.snap || '-';
   }
