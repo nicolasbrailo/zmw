@@ -97,7 +97,8 @@ class VisitorNotifier:
         session.person = msg
         if msg.get('day_night') == 'night':
             # No faces at night: nothing to wait for
-            self._send(session, 'someone', msg, "Someone is at the door")
+            # TODO: Too noisy. We need to gate on distance (only announce if person is close to the camera, otherwise assume it's a passerby)
+            # TODO self._send(session, 'someone', msg, "Someone is at the door")
             return
         session.cancel_wait = self._schedule(self._wait_secs, lambda: self._on_wait_over(sid))
 
@@ -110,7 +111,8 @@ class VisitorNotifier:
             if session.messages:
                 return
             log.info("No face in %ss for session %s, sending the person picture", self._wait_secs, sid)
-            self._send(session, 'someone', session.person, "Someone is at the door")
+            # TODO: Too noisy. We need to gate on distance (only announce if person is close to the camera, otherwise assume it's a passerby)
+            # TODO self._send(session, 'someone', session.person, "Someone is at the door")
 
     def _on_face(self, session, msg):
         if msg.get('visitor_id'):
