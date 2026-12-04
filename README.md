@@ -450,8 +450,10 @@ Doorbell event handler and notification coordinator. Orchestrates door events us
 | `doorbell_announce_volume` | Volume level for speaker announcements on button press |
 | `doorbell_announce_sound` | Played on button press (never skipped): like `door_open_chime`, a path in `www/`, a full URL, or `null`. Checked at startup |
 | `doorbell_contact_sensor` | Name of the Zigbee contact sensor on the door |
-| `door_open_chime` | Played when the door opens: a path in `www/` (eg `/win95.mp3`), a full URL, or `null` for none. Checked at startup |
-| `door_chime_volume` | Volume for the door open chime (`"default"`: ZmwSpeakerAnnounce's) |
+| `door_open_chime` | Played when the door opens and it's not clear who is coming or going (see "Coming and going"): a path in `www/` (eg `/win95.mp3`), a full URL, or `null` for none. Checked at startup |
+| `door_arriving_chime` | As `door_open_chime`, when people are coming in |
+| `door_leaving_chime` | As `door_open_chime`, when someone is leaving |
+| `door_chime_volume` | Volume for the door's chimes (`"default"`: ZmwSpeakerAnnounce's) |
 | `doorbell_cam_alias` | `cam_alias` of the doorbell camera, as configured in ZmwReolinkCams |
 | `door_open_scene_thing_to_manage` | List of Zigbee light names to control in the door-open scene |
 | `door_open_scene_timeout_secs` | Seconds before the door-open scene auto-expires |
@@ -461,7 +463,7 @@ Doorbell event handler and notification coordinator. Orchestrates door events us
 | `visitor_face_wait_secs` | After ZmwVisitorDetect reports a person, wait this long for a face before sending the person picture (see below) |
 | `visitor_notify_repeat_secs` | Don't notify the same person again within this time |
 | `visitor_notify_injected` | Also notify sessions from test clips injected into ZmwVisitorDetect |
-| `presence_correlation_window_secs` | A user's phone joining the network and the door opening within this time are that user coming home (see below) |
+| `presence_correlation_window_secs` | Signals within this time before the door opens decide who is coming or going (see below) |
 | `chime_skip_secs` | "Skip chimes" silences door chimes (and the welcome) for this long, 5s to 10 minutes (doorbell rings still play). ZmwContactmon caps it to its `chime_skip_max_secs`, see below |
 
 ## Service Dependencies
@@ -490,33 +492,56 @@ Doorbell event handler and notification coordinator. Orchestrates door events us
 
 ## Door chime
 
-All the door's sounds are in `door_chimes.py`. This service plays the door's chime (`door_open_chime`) when it opens, not ZmwContactmon: configure ZmwContactmon with
+All the door's sounds are in `door_chimes.py`. This service plays the door's chime when it opens (arriving, leaving or the generic one, see below), not ZmwContactmon: configure ZmwContactmon with
 no `sound_asset_announce`/`tts_announce` for `doorbell_contact_sensor` (its SMS, timeout and curfew actions still
 work), or the door chimes twice. Closing the door plays nothing: it closes a few seconds after opening.
 
 ## Skipping chimes
 
-The web UI's "Skip chimes" (or `skip_chimes` over MQTT) is the main switch: it silences the door's chimes (and the welcome, below) for `chime_skip_secs`, and relays the
+The web UI's "Skip chimes" (or `skip_chimes` over MQTT) is the main switch: it silences the door's chimes (and the welcomes, below) for `chime_skip_secs`, and relays the
 skip (with the same timeout) to ZmwContactmon, which silences its other sensors. Doorbell rings are never skipped.
 The relay is one way: skipping chimes from ZmwContactmon's own UI doesn't affect this service. If ZmwContactmon
 restarts during a skip, it loses it (its sensors may chime again before the door's skip ends). If `chime_skip_secs` is over ZmwContactmon's `chime_skip_max_secs`,
 ZmwContactmon logs an error and skips its sensors' chimes for its maximum, so they may come back before the door's.
 
-## Coming home
+## Coming and going
 
-`door_presence.py` matches a known user's phone joining the network (ZmwUnifiClientmon's `user_home`) with the door
-opening, within `presence_correlation_window_secs` of each other. Phones can take 30+ seconds to join, so either may come
-first. If the phone joined first, the door already chimed: nothing else is played. If the door opened first, the user is
-welcomed when their phone joins ("Welcome back, <user>", over ZmwSpeakerAnnounce's TTS; skipped while chimes are
-skipped). Each phone is matched to one door opening, and each door opening to one phone.
+`door_presence.py` decides what each door opening is, from the signals within `presence_correlation_window_secs`
+before it:
+- **Faces** at the door (ZmwVisitorDetect): known visitors by name, others as `unknown`.
+- **Phones** joining the network (ZmwUnifiClientmon's `user_home`): user names must match the visitors' names in
+  ZmwVisitorDetect, or the same person is welcomed twice.
+- **Doorbell rings.**
+- **People seen** by the camera without a face (noisy: passers-by).
 
-It also keeps the signals to later tell who is coming or going: which users' phones are on the network and since when,
-when the doorbell camera last saw a person (ZmwVisitorDetect), and when it last saw each identified person (known
-visitors, and `unknown` faces). Camera sightings are forgotten after 10 minutes. On every door opening the signals are
-logged ("Door opened, presence signals: ..."), and kept in that door opening's row of the history (the UI shows them,
-with links to the ZmwVisitorDetect sessions). Phones not
-on the network may still be home: ZmwUnifiClientmon only announces changes, so after a restart a user already home is
-unknown until their phone leaves and joins again. Sessions from clips injected for testing are ignored.
+| Decision | When | Chime | Welcome | SMS (`door_arrival`) |
+|----------|------|-------|---------|----------------------|
+| `answering_door` | The doorbell rang | arriving if known people come in, else the generic one | known people (once every 30 minutes) | no |
+| `arriving` | A face (known or not), a phone joined, or a person seen in the last 10 seconds | arriving | known people (once every 30 minutes) | if faces were seen: "Arrived: ..." |
+| `unknown` | At night (no faces), a person seen earlier | generic | no | no |
+| `likely_leaving` | By day, a person seen earlier, but no face | leaving | no | no |
+| `leaving` | Nothing seen | leaving | no | no |
+
+The welcome is "Welcome back, X, Y" (ZmwSpeakerAnnounce's TTS); unknown people aren't welcomed. The arrival SMS has the
+face's crop for one person, else the camera's first motion snapshot before the door opened. The visitor SMS (below) is
+sent as before, whether the door opens or not. Skipping chimes skips the chimes and the welcome, not the SMS.
+
+The decision is made the moment the door opens, with what was seen until then: the chime's main job is telling people
+at home that the door opened, so it can't wait. A door opening uses up the signals that explain it (its camera sessions,
+phones and ring), so opening the door again a minute later isn't explained by them again.
+
+What arrives later (within the window) doesn't change the decision or the chime, but still welcomes known people:
+- A face reported after the door opened, from a camera session that started before it (faces are reported a moment
+  after they're seen). Sessions starting within 30 seconds after the door opened are someone walking out: ignored.
+- A phone joining the network (phones can take 30+ seconds).
+
+Each known person is welcomed at most once every 30 minutes, however they're seen (faces, phones): later arrivals still
+play the arriving chime, without the welcome. Signals are forgotten after 10 minutes, and sessions from clips injected
+for testing are ignored. Phones not on the network may still be home: ZmwUnifiClientmon only announces changes, so
+after a restart a user already home is unknown until their phone leaves and joins again.
+
+Each decision is logged ("Door opened: ...") and kept in that door opening's row of the history, with the chime played
+and the signals that decided it (the UI shows them, with links to the ZmwVisitorDetect sessions).
 
 ## Door-Open Scene
 
@@ -558,6 +583,7 @@ ZmwSms's `service_filter`):
 | `doorbell` | Doorbell pressed ("RING!", with the camera snapshot) |
 | `door_visitor` | Someone at the door, from ZmwVisitorDetect |
 | `door_new_visitor` | A newly discovered regular visitor |
+| `door_arrival` | People came in through the door ("Arrived: ..."), when their faces were seen |
 | `door_motion` | Camera motion, only with `relay_raw_cam_events` |
 | `door_snap` | Reply to `/door_snap`, sent back to the backend that asked |
 

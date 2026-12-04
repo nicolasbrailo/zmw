@@ -43,8 +43,9 @@ def compact_ifaces_for_llm(svcs_ifaces):
     """Compact service interface descriptions into a short text format for LLM context.
 
     Strips announcements, reply schemas, and metadata. Keeps only service descriptions,
-    commands with their parameters, the values params take from the runtime state, and
-    the runtime state the service lists in assistant_context."""
+    commands with their parameters, and either the runtime state the service lists in
+    assistant_context or, if it lists none, the values params take from the runtime state
+    (the grammar enforces those values either way)."""
     lines = []
     for svc_name, iface in sorted(svcs_ifaces.items()):
         if svc_name in _SKIP_SERVICES:
@@ -70,7 +71,7 @@ def compact_ifaces_for_llm(svcs_ifaces):
                     if isinstance(ref, str) and ref.startswith(_RUNTIME_REF_PREFIX) and ref not in runtime_values:
                         runtime_values[ref] = (p_name.rstrip('?'), _resolve_param_values(param, iface))
         for p_name, values in runtime_values.values():
-            if values:
+            if values and 'assistant_context' not in iface:
                 lines.append(f"Values for {p_name}: " + ', '.join(values))
         lines.append("")
     return '\n'.join(lines)
