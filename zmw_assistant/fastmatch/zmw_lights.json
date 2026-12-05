@@ -1,0 +1,552 @@
+{
+  "description": "Zigbee light/switch control service. Discovers all light and switch devices, and groups them by name prefix (usually a room). Provides on/off controls.",
+  "transcription_keywords": [
+    "light",
+    "lights",
+    "lamp",
+    "lamps",
+    "bulb",
+    "bulbs"
+  ],
+  "reads_mqtt_topic": [
+    "zigbee2mqtt"
+  ],
+  "writes_mqtt_topic": [
+    "zigbee2mqtt"
+  ],
+  "commands": {
+    "get_lights": {
+      "description": "State of all lights",
+      "params": {},
+      "reply": {
+        "description": "Array of light state objects",
+        "payload": [
+          {
+            "name": "Light",
+            "state": "ON/OFF",
+            "brightness": "0-255",
+            "...": "other device-specific fields"
+          }
+        ]
+      },
+      "assistant_ignore": true
+    },
+    "get_switches": {
+      "description": "State of all switches",
+      "params": {},
+      "reply": {
+        "description": "Array of switch state objects",
+        "payload": [
+          {
+            "name": "Switch",
+            "state": "ON/OFF"
+          }
+        ]
+      },
+      "assistant_ignore": true
+    },
+    "all_lights_on": {
+      "description": "Turn on, at 80% brightness, all lights whose name starts with prefix (a group, eg a room, or a single light). No prefix: every light",
+      "params": {
+        "prefix?": {
+          "description": "Group or light name prefix (eg 'TVRoom')",
+          "values": "runtime_state.light_prefixes"
+        }
+      },
+      "reply": {
+        "description": "all_lights_on completed",
+        "payload": {
+          "status": "ok"
+        }
+      },
+      "transcription_keywords": [
+        "on"
+      ]
+    },
+    "all_lights_off": {
+      "description": "Turn off all lights whose name starts with prefix (a group, eg a room, or a single light). No prefix: every light",
+      "params": {
+        "prefix?": {
+          "description": "Group or light name prefix (eg 'TVRoom')",
+          "values": "runtime_state.light_prefixes"
+        }
+      },
+      "reply": {
+        "description": "all_lights_off completed",
+        "payload": {
+          "status": "ok"
+        }
+      },
+      "transcription_keywords": [
+        "off",
+        "kill"
+      ]
+    }
+  },
+  "announcements": {},
+  "meta": {
+    "name": "ZmwLights",
+    "systemd_name": "zmw_lights",
+    "mqtt_topic": "zmw_lights",
+    "www": "http://10.0.0.10:4202"
+  },
+  "runtime_state": {
+    "lights": [
+      {
+        "state": null,
+        "brightness": null,
+        "power_on_behavior": null,
+        "effect": null,
+        "linkquality": null,
+        "level_config": null,
+        "transition": null,
+        "thing_name": "TVRoomSnoopy",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "color_temp": null,
+        "color_temp_startup": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "execute_if_off": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "color_mode": null,
+        "thing_name": "TVRoomFloorlampLeft",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "color_temp": null,
+        "color_temp_startup": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "execute_if_off": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "color_mode": null,
+        "thing_name": "TVRoomFloorlampRight",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "thing_name": "CocinaCeiling",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "thing_name": "EntradaCeiling",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "thing_name": "CocinaSink",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "color_temp": null,
+        "color_temp_startup": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "execute_if_off": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "color_rgb": null,
+        "color_mode": null,
+        "thing_name": "EmmaFloorlampColorBroken",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "color_temp": null,
+        "color_temp_startup": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "execute_if_off": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "color_rgb": null,
+        "color_mode": null,
+        "thing_name": "OliviaSonoslampBroken",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "color_temp": null,
+        "color_temp_startup": null,
+        "power_on_behavior": null,
+        "effect": null,
+        "linkquality": null,
+        "level_config": null,
+        "transition": null,
+        "color_rgb": null,
+        "color_mode": null,
+        "thing_name": "BaticuartoBelador",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "thing_name": "WtfLamp9_E14_IkeaTemp",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "color_temp": null,
+        "color_temp_startup": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "execute_if_off": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "color_mode": null,
+        "thing_name": "CocinaFloorlamp",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "power_on_behavior": null,
+        "effect": null,
+        "linkquality": null,
+        "level_config": null,
+        "transition": null,
+        "color_temp": null,
+        "color_rgb": null,
+        "color_mode": null,
+        "thing_name": "EntradaColor",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "thing_name": "CocinaCountertop",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "thing_name": "WtfLamp14_IkeaOpalTemp",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "thing_name": "OliviaFloorlamp",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "thing_name": "EmmaTriangleLamp",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "color_temp": null,
+        "color_temp_startup": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "execute_if_off": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "color_rgb": null,
+        "color_mode": null,
+        "thing_name": "EmmaVelador",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "color_temp": null,
+        "color_temp_startup": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "execute_if_off": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "color_rgb": null,
+        "color_mode": null,
+        "thing_name": "OliviaVelador",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "thing_name": "BaticuartoNicoVelador",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "color_temp": null,
+        "color_temp_startup": null,
+        "power_on_behavior": null,
+        "effect": null,
+        "linkquality": null,
+        "level_config": null,
+        "transition": null,
+        "color_rgb": null,
+        "color_mode": null,
+        "thing_name": "BatioficinaColor",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "level_config": null,
+        "effect": null,
+        "power_on_behavior": null,
+        "identify": null,
+        "linkquality": null,
+        "transition": null,
+        "thing_name": "EmmaFloorlamp",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "color_temp": null,
+        "color_mode": null,
+        "level_config": null,
+        "transition": null,
+        "color_rgb": null,
+        "thing_name": "BatioficinaWall",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "brightness": null,
+        "color_temp": null,
+        "color_mode": null,
+        "level_config": null,
+        "transition": null,
+        "color_rgb": null,
+        "thing_name": "OliviaSonoslamp",
+        "extras": {},
+        "available": true
+      }
+    ],
+    "switches": [
+      {
+        "state": false,
+        "countdown": 0,
+        "power_on_behavior": "previous",
+        "switch_type": "toggle",
+        "linkquality": 40,
+        "thing_name": "Boiler",
+        "extras": {},
+        "available": true
+      },
+      {
+        "state": null,
+        "power_on_behavior": null,
+        "identify": null,
+        "linkquality": null,
+        "thing_name": "TVRoomArbolito",
+        "extras": {},
+        "available": true
+      }
+    ],
+    "groups": [
+      {
+        "name": "Baticuarto",
+        "lights": [
+          "BaticuartoBelador",
+          "BaticuartoNicoVelador"
+        ]
+      },
+      {
+        "name": "Batioficina",
+        "lights": [
+          "BatioficinaColor",
+          "BatioficinaWall"
+        ]
+      },
+      {
+        "name": "Cocina",
+        "lights": [
+          "CocinaCeiling",
+          "CocinaCountertop",
+          "CocinaFloorlamp",
+          "CocinaSink"
+        ]
+      },
+      {
+        "name": "Emma",
+        "lights": [
+          "EmmaFloorlamp",
+          "EmmaFloorlampColorBroken",
+          "EmmaTriangleLamp",
+          "EmmaVelador"
+        ]
+      },
+      {
+        "name": "Entrada",
+        "lights": [
+          "EntradaCeiling",
+          "EntradaColor"
+        ]
+      },
+      {
+        "name": "Olivia",
+        "lights": [
+          "OliviaFloorlamp",
+          "OliviaSonoslamp",
+          "OliviaSonoslampBroken",
+          "OliviaVelador"
+        ]
+      },
+      {
+        "name": "TVRoom",
+        "lights": [
+          "TVRoomFloorlampLeft",
+          "TVRoomFloorlampRight",
+          "TVRoomSnoopy"
+        ]
+      },
+      {
+        "name": "Wtf",
+        "lights": [
+          "WtfLamp14_IkeaOpalTemp",
+          "WtfLamp9_E14_IkeaTemp"
+        ]
+      }
+    ],
+    "light_prefixes": [
+      "Baticuarto",
+      "BaticuartoBelador",
+      "BaticuartoNicoVelador",
+      "Batioficina",
+      "BatioficinaColor",
+      "BatioficinaWall",
+      "Cocina",
+      "CocinaCeiling",
+      "CocinaCountertop",
+      "CocinaFloorlamp",
+      "CocinaSink",
+      "Emma",
+      "EmmaFloorlamp",
+      "EmmaFloorlampColorBroken",
+      "EmmaTriangleLamp",
+      "EmmaVelador",
+      "Entrada",
+      "EntradaCeiling",
+      "EntradaColor",
+      "Olivia",
+      "OliviaFloorlamp",
+      "OliviaSonoslamp",
+      "OliviaSonoslampBroken",
+      "OliviaVelador",
+      "TVRoom",
+      "TVRoomFloorlampLeft",
+      "TVRoomFloorlampRight",
+      "TVRoomSnoopy",
+      "Wtf",
+      "WtfLamp14_IkeaOpalTemp",
+      "WtfLamp9_E14_IkeaTemp"
+    ]
+  }
+}

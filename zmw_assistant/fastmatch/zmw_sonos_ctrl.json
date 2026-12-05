@@ -1,0 +1,366 @@
+{
+  "description": "Manage Sonos speakers. Discover network, create groups, control group (redirect Spotify to Sonos, playback: volume, track skip, play/pause). Commands apply to active group.",
+  "transcription_keywords": [
+    "music",
+    "song",
+    "songs",
+    "speaker",
+    "speakers",
+    "sonos",
+    "spotify",
+    "track",
+    "tracks"
+  ],
+  "reads_mqtt_topic": [
+    "zmw_spotify"
+  ],
+  "writes_mqtt_topic": [
+    "zmw_spotify"
+  ],
+  "commands": {
+    "prev_track": {
+      "description": "Prev track",
+      "params": {},
+      "transcription_keywords": [
+        "previous",
+        "prev",
+        "back"
+      ]
+    },
+    "next_track": {
+      "description": "Next track",
+      "params": {},
+      "transcription_keywords": [
+        "next",
+        "skip"
+      ]
+    },
+    "volume_up": {
+      "description": "raise volume",
+      "params": {
+        "vol?": {
+          "description": "Step percentage, default 5"
+        }
+      },
+      "transcription_keywords": [
+        "louder",
+        "up",
+        "volume up"
+      ]
+    },
+    "volume_down": {
+      "description": "lower volume",
+      "params": {
+        "vol?": {
+          "description": "Step percentage, default 5"
+        }
+      },
+      "transcription_keywords": [
+        "quieter",
+        "softer",
+        "down",
+        "volume down"
+      ]
+    },
+    "spotify_hijack": {
+      "description": "Move Spotify playback to set of Sonos speakers",
+      "params": {
+        "<speaker_name>": {
+          "description": "Speaker to play on, as a key; its value is {\"vol?\": level 0-100}",
+          "values": "runtime_state.speaker_names"
+        }
+      },
+      "transcription_keywords": [
+        "play",
+        "hijack"
+      ]
+    },
+    "spotify_hijack_or_toggle_play": {
+      "description": "If playing, pause. If paused, resume. Otherwise, start a new Spotify hijack",
+      "params": {
+        "<speaker_name>": {
+          "description": "Speaker to play on, as a key; its value is {\"vol?\": level 0-100}",
+          "values": "runtime_state.speaker_names"
+        }
+      },
+      "transcription_keywords": [
+        "resume",
+        "toggle"
+      ]
+    },
+    "pause": {
+      "description": "Pause playback on a set of speakers (and on any speaker grouped with them), if playing",
+      "params": {
+        "speakers": {
+          "description": "List of speaker names"
+        }
+      }
+    },
+    "stop_all": {
+      "description": "Stop playback, destroy groups",
+      "params": {},
+      "transcription_keywords": [
+        "stop",
+        "silence"
+      ]
+    },
+    "get_runtime_state": {
+      "description": "Get Sonos network state",
+      "params": {},
+      "reply": {
+        "description": "Network state",
+        "payload": {
+          "speakers": "List of speaker state",
+          "groups": "Map of coordinator name to member",
+          "zones": "List of zone names",
+          "age_secs": "Age of this state; if over 30, a refresh is running"
+        }
+      },
+      "assistant_ignore": true
+    },
+    "ls_speakers": {
+      "description": "List of speaker names",
+      "params": {},
+      "reply": {
+        "description": "speaker list",
+        "payload": [
+          "names"
+        ]
+      },
+      "assistant_ignore": true
+    },
+    "get_sonos_play_uris": {
+      "description": "URIs playing on each speaker",
+      "params": {},
+      "reply": {
+        "description": "Currently playing",
+        "payload": {
+          "<speaker_name>": "URI"
+        }
+      },
+      "transcription_keywords": [
+        "uris"
+      ]
+    },
+    "get_spotify_context": {
+      "description": "Get Spotify context/state",
+      "params": {},
+      "reply": {
+        "description": "Spotify info with context URI and current track",
+        "payload": {
+          "media_info": "dict",
+          "error?": "Set if Spotify state is unavailable"
+        }
+      },
+      "transcription_keywords": [
+        "context"
+      ]
+    }
+  },
+  "announcements": {},
+  "meta": {
+    "name": "ZmwSonosCtrl",
+    "systemd_name": "zmw_sonos_ctrl",
+    "mqtt_topic": "zmw_sonos_ctrl",
+    "www": "http://10.0.0.10:4215"
+  },
+  "runtime_state": {
+    "speakers": [
+      {
+        "ip_address": "10.0.0.104",
+        "name": "Batioficina",
+        "uri": "x-sonos-vli:RINCON_F0F6C12A984401400:2,spotify:f3465bcf4267b5606f79558b06be2bbf",
+        "is_playing_line_in": false,
+        "is_playing_radio": false,
+        "is_playing_tv": false,
+        "transport_state": "PAUSED_PLAYBACK",
+        "current_media_info": {
+          "uri": "x-sonos-vli:RINCON_F0F6C12A984401400:2,spotify:f3465bcf4267b5606f79558b06be2bbf",
+          "channel": "Spotify"
+        },
+        "volume": 12,
+        "is_coordinator": true,
+        "speaker_info": {
+          "zone_name": "Batioficina",
+          "player_icon": "/img/icon-S38.png",
+          "uid": "RINCON_F0F6C12A984401400",
+          "serial_number": "F0-F6-C1-2A-98-44:D",
+          "software_version": "98.0-82170",
+          "hardware_version": "1.28.2.5-2.1",
+          "model_number": "S38",
+          "model_name": "Sonos One SL",
+          "display_version": "27.3",
+          "mac_address": "F0-F6-C1-2A-98-44"
+        }
+      },
+      {
+        "ip_address": "10.0.0.126",
+        "name": "CocinaCocina",
+        "uri": "x-rincon:RINCON_7828CAEB98E801400",
+        "is_playing_line_in": false,
+        "is_playing_radio": false,
+        "is_playing_tv": false,
+        "transport_state": "STOPPED",
+        "current_media_info": {
+          "uri": "x-rincon:RINCON_7828CAEB98E801400",
+          "channel": ""
+        },
+        "volume": 73,
+        "is_coordinator": false,
+        "speaker_info": {
+          "zone_name": "CocinaCocina",
+          "player_icon": "/img/icon-S38.png",
+          "uid": "RINCON_F0F6C12A97A201400",
+          "serial_number": "F0-F6-C1-2A-97-A2:4",
+          "software_version": "98.0-82170",
+          "hardware_version": "1.28.2.5-2.1",
+          "model_number": "S38",
+          "model_name": "Sonos One SL",
+          "display_version": "27.3",
+          "mac_address": "F0-F6-C1-2A-97-A2"
+        }
+      },
+      {
+        "ip_address": "10.0.0.111",
+        "name": "CocinaDiscos",
+        "uri": "x-rincon:RINCON_7828CAEB98E801400",
+        "is_playing_line_in": false,
+        "is_playing_radio": false,
+        "is_playing_tv": false,
+        "transport_state": "STOPPED",
+        "current_media_info": {
+          "uri": "x-rincon:RINCON_7828CAEB98E801400",
+          "channel": ""
+        },
+        "volume": 73,
+        "is_coordinator": false,
+        "speaker_info": {
+          "zone_name": "CocinaDiscos",
+          "player_icon": "/img/icon-S23.png",
+          "uid": "RINCON_38420B86603601400",
+          "serial_number": "38-42-0B-86-60-36:6",
+          "software_version": "98.0-82170",
+          "hardware_version": "1.29.1.10-2.2",
+          "model_number": "S23",
+          "model_name": "Sonos Port",
+          "display_version": "27.3",
+          "mac_address": "38-42-0B-86-60-36"
+        }
+      },
+      {
+        "ip_address": "10.0.0.69",
+        "name": "CocinaPatio",
+        "uri": "x-rincon-stream:RINCON_38420B86603601400:0",
+        "is_playing_line_in": true,
+        "is_playing_radio": false,
+        "is_playing_tv": false,
+        "transport_state": "PAUSED_PLAYBACK",
+        "current_media_info": {
+          "uri": "x-rincon-stream:RINCON_38420B86603601400:0",
+          "channel": "Line-In"
+        },
+        "volume": 73,
+        "is_coordinator": true,
+        "speaker_info": {
+          "zone_name": "CocinaPatio",
+          "player_icon": "/img/icon-S18.png",
+          "uid": "RINCON_7828CAEB98E801400",
+          "serial_number": "78-28-CA-EB-98-E8:5",
+          "software_version": "98.0-82170",
+          "hardware_version": "1.26.1.7-2.1",
+          "model_number": "S18",
+          "model_name": "Sonos One",
+          "display_version": "27.3",
+          "mac_address": "78-28-CA-EB-98-E8"
+        }
+      },
+      {
+        "ip_address": "10.0.0.62",
+        "name": "Solivia",
+        "uri": "x-sonos-vli:RINCON_542A1B5C607A01400:2,spotify:483b1ccc3702b6e15c3bcc44850202b9",
+        "is_playing_line_in": false,
+        "is_playing_radio": false,
+        "is_playing_tv": false,
+        "transport_state": "PAUSED_PLAYBACK",
+        "current_media_info": {
+          "uri": "x-sonos-vli:RINCON_542A1B5C607A01400:2,spotify:483b1ccc3702b6e15c3bcc44850202b9",
+          "channel": "Spotify"
+        },
+        "volume": 50,
+        "is_coordinator": true,
+        "speaker_info": {
+          "zone_name": "Solivia",
+          "player_icon": "/img/icon-S30.png",
+          "uid": "RINCON_542A1B5C607A01400",
+          "serial_number": "54-2A-1B-5C-60-7A:E",
+          "software_version": "98.0-82170",
+          "hardware_version": "1.34.2.9-2.2",
+          "model_number": "S30",
+          "model_name": "SYMFONISK Table lamp",
+          "display_version": "27.3",
+          "mac_address": "54-2A-1B-5C-60-7A"
+        }
+      },
+      {
+        "ip_address": "10.0.0.115",
+        "name": "TVRoom",
+        "uri": "x-sonos-htastream:RINCON_542A1B9376D001400:spdif",
+        "is_playing_line_in": false,
+        "is_playing_radio": false,
+        "is_playing_tv": true,
+        "transport_state": "PLAYING",
+        "current_media_info": {
+          "uri": "x-sonos-htastream:RINCON_542A1B9376D001400:spdif",
+          "channel": "RINCON_542A1B9376D001400"
+        },
+        "volume": 24,
+        "is_coordinator": true,
+        "speaker_info": {
+          "zone_name": "TVRoom",
+          "player_icon": "/img/icon-S31.png",
+          "uid": "RINCON_542A1B9376D001400",
+          "serial_number": "54-2A-1B-93-76-D0:7",
+          "software_version": "98.0-82170",
+          "hardware_version": "1.35.1.6-2.1",
+          "model_number": "S31",
+          "model_name": "Sonos Beam",
+          "display_version": "27.3",
+          "mac_address": "54-2A-1B-93-76-D0"
+        }
+      }
+    ],
+    "groups": {
+      "Batioficina": [
+        "Batioficina"
+      ],
+      "CocinaPatio": [
+        "CocinaCocina",
+        "CocinaDiscos",
+        "CocinaPatio"
+      ],
+      "Solivia": [
+        "Solivia"
+      ],
+      "TVRoom": [
+        "TVRoom"
+      ]
+    },
+    "zones": [
+      "Batioficina",
+      "CocinaCocina",
+      "CocinaDiscos",
+      "CocinaPatio",
+      "Solivia",
+      "TVRoom"
+    ],
+    "age_secs": 119.5,
+    "speaker_names": [
+      "Batioficina",
+      "CocinaCocina",
+      "CocinaDiscos",
+      "CocinaPatio",
+      "Solivia",
+      "TVRoom"
+    ]
+  }
+}

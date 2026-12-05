@@ -1,5 +1,16 @@
 {
   "description": "Manage Sonos speakers. Discover network, create groups, control group (redirect Spotify to Sonos, playback: volume, track skip, play/pause). Commands apply to active group.",
+  "transcription_keywords": [
+    "music",
+    "song",
+    "songs",
+    "speaker",
+    "speakers",
+    "sonos",
+    "spotify",
+    "track",
+    "tracks"
+  ],
   "reads_mqtt_topic": [
     "zmw_spotify"
   ],
@@ -9,11 +20,20 @@
   "commands": {
     "prev_track": {
       "description": "Prev track",
-      "params": {}
+      "params": {},
+      "transcription_keywords": [
+        "previous",
+        "prev",
+        "back"
+      ]
     },
     "next_track": {
       "description": "Next track",
-      "params": {}
+      "params": {},
+      "transcription_keywords": [
+        "next",
+        "skip"
+      ]
     },
     "volume_up": {
       "description": "raise volume",
@@ -21,7 +41,12 @@
         "vol?": {
           "description": "Step percentage, default 5"
         }
-      }
+      },
+      "transcription_keywords": [
+        "louder",
+        "up",
+        "volume up"
+      ]
     },
     "volume_down": {
       "description": "lower volume",
@@ -29,7 +54,13 @@
         "vol?": {
           "description": "Step percentage, default 5"
         }
-      }
+      },
+      "transcription_keywords": [
+        "quieter",
+        "softer",
+        "down",
+        "volume down"
+      ]
     },
     "spotify_hijack": {
       "description": "Move Spotify playback to set of Sonos speakers",
@@ -38,7 +69,11 @@
           "description": "Speaker to play on, as a key; its value is {\"vol?\": level 0-100}",
           "values": "runtime_state.speaker_names"
         }
-      }
+      },
+      "transcription_keywords": [
+        "play",
+        "hijack"
+      ]
     },
     "spotify_hijack_or_toggle_play": {
       "description": "If playing, pause. If paused, resume. Otherwise, start a new Spotify hijack",
@@ -47,7 +82,11 @@
           "description": "Speaker to play on, as a key; its value is {\"vol?\": level 0-100}",
           "values": "runtime_state.speaker_names"
         }
-      }
+      },
+      "transcription_keywords": [
+        "resume",
+        "toggle"
+      ]
     },
     "pause": {
       "description": "Pause playback on a set of speakers (and on any speaker grouped with them), if playing",
@@ -59,7 +98,11 @@
     },
     "stop_all": {
       "description": "Stop playback, destroy groups",
-      "params": {}
+      "params": {},
+      "transcription_keywords": [
+        "stop",
+        "silence"
+      ]
     },
     "get_runtime_state": {
       "description": "Get Sonos network state",
@@ -94,7 +137,10 @@
         "payload": {
           "<speaker_name>": "URI"
         }
-      }
+      },
+      "transcription_keywords": [
+        "uris"
+      ]
     },
     "get_spotify_context": {
       "description": "Get Spotify context/state",
@@ -105,7 +151,10 @@
           "media_info": "dict",
           "error?": "Set if Spotify state is unavailable"
         }
-      }
+      },
+      "transcription_keywords": [
+        "context"
+      ]
     }
   },
   "announcements": {}

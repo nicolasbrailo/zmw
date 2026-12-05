@@ -1,5 +1,12 @@
 {
   "description": "Manages heating via a boiler with a Zigbee on/off relay. Has a schedule with on/off overrides, temperature-based rules, and SMS integration",
+  "transcription_keywords": [
+    "heating",
+    "heater",
+    "boiler",
+    "radiator",
+    "radiators"
+  ],
   "reads_mqtt_topic": [
     "zigbee2mqtt",
     "zmw_sms"
@@ -53,11 +60,19 @@
         "hours?": {
           "description": "Number of hours to boost (1-12)"
         }
-      }
+      },
+      "transcription_keywords": [
+        "on",
+        "boost",
+        "warm up"
+      ]
     },
     "off_now": {
       "description": "Force heating off",
-      "params": {}
+      "params": {},
+      "transcription_keywords": [
+        "off"
+      ]
     },
     "slot_toggle": {
       "description": "Toggle a schedule slot on/off by time name",
