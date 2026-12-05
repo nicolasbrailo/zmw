@@ -65,20 +65,19 @@ class TestVisitorNotifier:
         self.clock.advance(10)
         assert len(self.sent) == 1
 
-    def test_no_face_sends_person_after_wait(self):
+    # "Someone is at the door" (person without a face) is disabled until it's gated on distance (see visitor_notifier)
+    def test_no_face_sends_nothing_after_wait(self):
         self.ev('on_person_detected', person())
-        self.clock.advance(4.9)
+        self.clock.advance(6)
         assert not self.sent
-        self.clock.advance(0.2)
-        assert self.sent == [('/tmp/shared/person.jpg', 'Someone is at the door')]
 
-    def test_late_face_is_one_follow_up(self):
+    def test_late_face_is_sent(self):
         self.ev('on_person_detected', person())
         self.clock.advance(6)
         self.ev('on_face_detected', unknown())
         self.ev('on_face_identified', identified())
-        assert self.sent == [('/tmp/shared/person.jpg', 'Someone is at the door'),
-                             ('/tmp/shared/unknown.jpg', 'Unknown visitor at the door')]
+        assert self.sent == [('/tmp/shared/unknown.jpg', 'Unknown visitor at the door'),
+                             ('/tmp/shared/face.jpg', 'Belen is at the door')]
 
     def test_unknown_then_identified_is_a_follow_up(self):
         self.ev('on_person_detected', person())
@@ -86,11 +85,10 @@ class TestVisitorNotifier:
         self.ev('on_face_identified', identified())
         assert [t for _, t in self.sent] == ['Unknown visitor at the door', 'Belen is at the door']
 
-    def test_night_sends_person_at_once(self):
+    def test_night_person_sends_nothing(self):
         self.ev('on_person_detected', person(night=True))
-        assert self.sent == [('/tmp/shared/person.jpg', 'Someone is at the door')]
         self.clock.advance(10)
-        assert len(self.sent) == 1
+        assert not self.sent
 
     def test_same_person_not_repeated_across_sessions(self):
         self.ev('on_person_detected', person('s1'))
@@ -107,23 +105,17 @@ class TestVisitorNotifier:
         self.ev('on_face_identified', identified('s3'))
         assert self.sent[-1][1] == 'Belen is at the door'
 
-    def test_repeated_someone_is_suppressed(self):
-        self.ev('on_person_detected', person('s1'))
-        self.clock.advance(6)
-        self.ev('on_person_detected', person('s2'))
-        self.clock.advance(6)
-        assert len(self.sent) == 1
-
     def test_injected_sessions_ignored_by_default(self):
         self.ev('on_person_detected', person(trigger='injected'))
-        self.clock.advance(6)
+        self.ev('on_face_identified', {**identified(), 'trigger': 'injected'})
         assert not self.sent
 
     def test_injected_sessions_notified_when_configured(self):
         notifier = VisitorNotifier({**CFG, 'visitor_notify_injected': True},
                                    lambda path, text: self.sent.append((path, text)),
                                    self.clock.schedule, now=self.clock.now)
-        notifier.on_visitor_event('on_person_detected', person(trigger='injected', night=True))
+        notifier.on_visitor_event('on_person_detected', person(trigger='injected'))
+        notifier.on_visitor_event('on_face_identified', {**identified(), 'trigger': 'injected'})
         assert len(self.sent) == 1
 
     def test_face_without_image_uses_person_image(self):

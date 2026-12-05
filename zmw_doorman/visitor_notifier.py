@@ -4,7 +4,8 @@ One message per visit, preferably with a face: a session's on_person_detected st
 visitor_face_wait_secs; a face (identified or not) arriving in that time is sent at once, else the person picture
 is sent when the wait ends. At night faces are never analysed, so the person picture goes out at once. A face
 arriving after the person picture is sent as one follow-up (so is a second person, or an unknown face later
-identified). The same person (visitor id, "unknown visitor" or "someone") isn't sent again within
+identified). The person picture ("Someone is at the door") is disabled for now: too noisy with passersby, until it's
+gated on distance to the camera. The same person (visitor id, "unknown visitor" or "someone") isn't sent again within
 visitor_notify_repeat_secs, so someone lingering at the door doesn't spam.
 
 A newly discovered regular visitor (on_new_frequent_visitor) is announced separately, through send_new_visitor
@@ -127,7 +128,7 @@ class VisitorNotifier:
             session.cancel_wait = None
             if session.messages:
                 return
-            log.info("No face in %ss for session %s, sending the person picture", self._wait_secs, sid)
+            log.info("No face in %ss for session %s, not sending the person picture (disabled)", self._wait_secs, sid)
             # TODO: Too noisy. We need to gate on distance (only announce if person is close to the camera, otherwise assume it's a passerby)
             # TODO self._send(session, 'someone', session.person, "Someone is at the door")
 
