@@ -238,7 +238,7 @@ class ZmwMqttService(ZmwMqttBase):
 
     def get_runtime_state(self):
         """ Live state of this service. Params in svc_meta.json may take their values from it, as
-        'runtime.<key>'. """
+        'runtime_state.<key>'. """
         return {}
 
     def publish_own_svc_message(self, topic, msg):

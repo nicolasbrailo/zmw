@@ -5,28 +5,33 @@ import threading
 from zzmw_lib.logs import build_logger
 log = build_logger("ZmwAssistantSvcTracker")
 
-_RUNTIME_REF_PREFIX = 'runtime.'
-
 
 _SKIP_SERVICES = {'ZmwDoorman', 'ZmwShellyPlug', 'ZmwSpeechToText', 'ZmwTelegram', 'ZmwWhatsapp', 'ZmwSms'}
 
+def _resolve_ref(iface, ref):
+    """The value a dotted path points to in a service description, eg 'runtime_state.light_prefixes'."""
+    value = iface
+    for key in ref.split('.'):
+        value = value[key]
+    return value
+
 def _resolve_param_values(param, iface):
-    """Valid values for a param, or None if any value goes. Values may come from the
-    service's runtime state, as 'runtime.<key>'."""
+    """Valid values for a param, or None if any value goes. Values may be a path into the
+    description, eg 'runtime_state.<key>'."""
     values = param.get('values')
-    if isinstance(values, str) and values.startswith(_RUNTIME_REF_PREFIX):
-        values = iface['runtime_state'][values[len(_RUNTIME_REF_PREFIX):]]
+    if isinstance(values, str):
+        values = _resolve_ref(iface, values)
     if isinstance(values, list) and values:
         return values
     return None
 
 def _render_assistant_context(iface):
-    """Lines for the runtime state keys a service lists in assistant_context: a list renders as
+    """Lines for the paths a service lists in assistant_context: a list renders as
     'key: a, b', a dict of lists as 'key: name (a, b); name2 (c)'."""
     lines = []
     for ref in iface.get('assistant_context', []):
-        key = ref[len(_RUNTIME_REF_PREFIX):]
-        value = iface['runtime_state'][key]
+        key = ref.split('.')[-1]
+        value = _resolve_ref(iface, ref)
         if isinstance(value, dict):
             value = [f"{name} ({', '.join(items)})" for name, items in value.items()]
             lines.append(f"{key}: " + '; '.join(value))
@@ -68,7 +73,7 @@ def compact_ifaces_for_llm(svcs_ifaces):
                     lines.append(f"- {cmd_name}: {desc}")
                 for p_name, param in params.items():
                     ref = param.get('values')
-                    if isinstance(ref, str) and ref.startswith(_RUNTIME_REF_PREFIX) and ref not in runtime_values:
+                    if isinstance(ref, str) and ref not in runtime_values:
                         runtime_values[ref] = (p_name.rstrip('?'), _resolve_param_values(param, iface))
         for p_name, values in runtime_values.values():
             if values and 'assistant_context' not in iface:

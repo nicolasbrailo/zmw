@@ -9,7 +9,7 @@ Runs CPU-only on `bati.casa` with small Q4_K_M GGUF models via `llama-cpp-python
 1. Input arrives via `/assistant_ask` (web UI) or `zmw_speech_to_text` MQTT messages.
 2. System prompt = `_LLM_PREAMBLE` (with few-shot examples) + compacted interfaces of all discovered services.
    Services add known entities (light names, speakers, ...) as params whose values come from their runtime state
-   (`"values": "runtime.<key>"` in `svc_meta.json`), or list runtime state in `assistant_context` (eg sensor names);
+   (`"values": "runtime_state.<key>"` in `svc_meta.json`), or list runtime state in `assistant_context` (eg sensor names);
    if a service has `assistant_context`, the prompt shows it instead of its param values (the grammar still has them).
    `assistant_ignore` hides a command.
 3. A GBNF grammar built from the same interfaces constrains output to valid service/command/args or `DONT_KNOW`

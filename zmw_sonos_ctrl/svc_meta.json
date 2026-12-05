@@ -36,7 +36,7 @@
       "params": {
         "<speaker_name>": {
           "description": "Speaker to play on, as a key; its value is {\"vol?\": level 0-100}",
-          "values": "runtime.speaker_names"
+          "values": "runtime_state.speaker_names"
         }
       }
     },
@@ -45,7 +45,7 @@
       "params": {
         "<speaker_name>": {
           "description": "Speaker to play on, as a key; its value is {\"vol?\": level 0-100}",
-          "values": "runtime.speaker_names"
+          "values": "runtime_state.speaker_names"
         }
       }
     },

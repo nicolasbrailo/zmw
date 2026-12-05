@@ -8,7 +8,7 @@
       "params": {
         "cam_alias": {
           "description": "Camera name",
-          "values": "runtime.cam_aliases"
+          "values": "runtime_state.cam_aliases"
         }
       },
       "reply": {
@@ -26,7 +26,7 @@
       "params": {
         "cam_alias": {
           "description": "Camera name",
-          "values": "runtime.cam_aliases"
+          "values": "runtime_state.cam_aliases"
         },
         "secs": {
           "description": "Duration (seconds)"

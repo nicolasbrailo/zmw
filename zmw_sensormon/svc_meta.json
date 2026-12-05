@@ -10,7 +10,7 @@
     "zigbee2mqtt"
   ],
   "assistant_context": [
-    "runtime.sensor_metrics"
+    "runtime_state.sensor_metrics"
   ],
   "commands": {
     "get_sensor_values": {
@@ -18,7 +18,7 @@
       "params": {
         "name": {
           "description": "Sensor (eg 'Living_Room', 'Weather')",
-          "values": "runtime.sensor_names"
+          "values": "runtime_state.sensor_names"
         }
       },
       "reply": {
@@ -33,7 +33,7 @@
       "params": {
         "metric": {
           "description": "Metric (eg 'temperature', 'humidity'...)",
-          "values": "runtime.metrics"
+          "values": "runtime_state.metrics"
         }
       },
       "reply": {
@@ -70,7 +70,7 @@
       "params": {
         "metric": {
           "description": "Metric name",
-          "values": "runtime.metrics"
+          "values": "runtime_state.metrics"
         }
       },
       "reply": {

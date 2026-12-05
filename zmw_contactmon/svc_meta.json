@@ -8,7 +8,7 @@
     "zmw_sms"
   ],
   "assistant_context": [
-    "runtime.sensor_names"
+    "runtime_state.sensor_names"
   ],
   "commands": {
     "skip_chimes": {
