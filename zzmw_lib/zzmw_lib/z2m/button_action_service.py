@@ -16,12 +16,14 @@ class ButtonActionService(ZmwMqttService):
     1. Create a methode that starts with `_scene_` (eg _scene_all_off) to expose a scene
     2. Create a method called '_z2m_cb_$thingName_$actionName' to bind a callback to a specific action (eg a button
        called Foo that triggers an action Bar should be called _z2m_cb_Foo_Bar
-    The scenes and buttons will be exposed through a www API. The buttons cb's will be invoked when the z2m thing event
-    is triggered.
+    The scenes and buttons will be exposed through a www API, and the scenes also over MQTT (apply_scene, described
+    in button_action_service.json). The buttons cb's will be invoked when the z2m thing event is triggered.
     Start the service with service_runner_with_www(YourClass)
     """
-    def __init__(self, cfg, www, www_path, scheduler, svc_deps):
-        super().__init__(cfg, svc_topic=None, scheduler=scheduler, svc_deps=svc_deps)
+    def __init__(self, cfg, www, www_path, scheduler, svc_deps, svc_topic):
+        super().__init__(cfg, svc_topic=svc_topic, scheduler=scheduler, svc_deps=svc_deps,
+                         svc_meta_path=os.path.join(pathlib.Path(__file__).parent.resolve(),
+                                                    'button_action_service.json'))
 
         # Set up www directory and endpoints
         self._public_url_base = www.register_www_dir(www_path)
@@ -61,16 +63,29 @@ class ButtonActionService(ZmwMqttService):
         # Return all methods in this class starting with _scene_
         return [name[len('_scene_'):] for name in dir(self) if name.startswith('_scene_') and callable(getattr(self, name))]
 
-    def apply_scene(self):
-        scene_name = request.args.get('scene')
+    def get_runtime_state(self):
+        return {'scenes': self.get_scenes()}
+
+    def _apply_scene(self, scene_name):
+        """ Runs a scene: ({'success': True}, 200), or ({'error': ...}, http status) """
         if not scene_name:
-            return json.dumps({'error': 'Missing scene parameter'}), 400
-        method_name = f'_scene_{scene_name}'
-        method = getattr(self, method_name, None)
+            return {'error': 'Missing scene parameter'}, 400
+        method = getattr(self, f'_scene_{scene_name}', None)
         if method and callable(method):
+            log.info("Applying scene %s", scene_name)
             method()
-            return json.dumps({'success': True})
-        return json.dumps({'error': f'Unknown scene: {scene_name}'}), 404
+            return {'success': True}, 200
+        return {'error': f'Unknown scene: {scene_name}'}, 404
+
+    def apply_scene(self):
+        """Flask endpoint to apply a scene"""
+        result, status = self._apply_scene(request.args.get('scene'))
+        return json.dumps(result), status
+
+    def on_service_received_message(self, subtopic, payload):
+        if subtopic == 'apply_scene':
+            result, _ = self._apply_scene(payload.get('scene'))
+            self.publish_own_svc_message('apply_scene_reply', result)
 
     def trigger_action(self):
         """Flask endpoint to trigger a button action from the UI"""
