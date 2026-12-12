@@ -1,5 +1,13 @@
 {
   "description": "Local-only Roomba control (robot's local MQTT API via roombapy, no cloud). Checks scheduled runs start, and monitors missions: problems are sent over SMS.",
+  "transcription_keywords": [
+    "vacuum",
+    "vacuum cleaner",
+    "roomba",
+    "robot",
+    "hoover",
+    "cleaner"
+  ],
   "reads_mqtt_topic": [
     "zmw_unifi_clientmon"
   ],
@@ -12,8 +20,11 @@
       "description": "Current state of all robots",
       "params": {},
       "reply": {
-        "description": "Map of robot alias to state",
-        "payload": "See `<alias>/state`"
+        "description": "State of all robots",
+        "payload": {
+          "robots": "Map of robot alias to state (see `<alias>/state`)",
+          "robot_aliases": "Robot aliases"
+        }
       }
     },
     "get_history": {
@@ -42,8 +53,9 @@
     "start": {
       "description": "Start cleaning (or resume, if paused)",
       "params": {
-        "alias": {
-          "description": "Robot alias, as in config"
+        "alias?": {
+          "description": "Robot alias, as in config. Optional if there's only one robot",
+          "values": "runtime_state.robot_aliases"
         }
       },
       "reply": {
@@ -52,13 +64,21 @@
           "alias": "Robot alias",
           "status": "ok/not_connected/unknown_device"
         }
-      }
+      },
+      "transcription_keywords": [
+        "start",
+        "clean",
+        "cleaning",
+        "vacuum",
+        "resume"
+      ]
     },
     "pause": {
       "description": "Pause cleaning",
       "params": {
-        "alias": {
-          "description": "Robot alias, as in config"
+        "alias?": {
+          "description": "Robot alias, as in config. Optional if there's only one robot",
+          "values": "runtime_state.robot_aliases"
         }
       },
       "reply": {
@@ -67,13 +87,17 @@
           "alias": "Robot alias",
           "status": "ok/not_connected/unknown_device"
         }
-      }
+      },
+      "transcription_keywords": [
+        "pause"
+      ]
     },
     "stop": {
       "description": "Stop cleaning, and stay where it is",
       "params": {
-        "alias": {
-          "description": "Robot alias, as in config"
+        "alias?": {
+          "description": "Robot alias, as in config. Optional if there's only one robot",
+          "values": "runtime_state.robot_aliases"
         }
       },
       "reply": {
@@ -82,13 +106,17 @@
           "alias": "Robot alias",
           "status": "ok/not_connected/unknown_device"
         }
-      }
+      },
+      "transcription_keywords": [
+        "stop"
+      ]
     },
     "dock": {
       "description": "Stop cleaning, and go back to the dock",
       "params": {
-        "alias": {
-          "description": "Robot alias, as in config"
+        "alias?": {
+          "description": "Robot alias, as in config. Optional if there's only one robot",
+          "values": "runtime_state.robot_aliases"
         }
       },
       "reply": {
@@ -97,13 +125,20 @@
           "alias": "Robot alias",
           "status": "ok/not_connected/unknown_device"
         }
-      }
+      },
+      "transcription_keywords": [
+        "dock",
+        "home",
+        "return",
+        "send"
+      ]
     },
     "find": {
       "description": "Play the locate chime, without moving",
       "params": {
-        "alias": {
-          "description": "Robot alias, as in config"
+        "alias?": {
+          "description": "Robot alias, as in config. Optional if there's only one robot",
+          "values": "runtime_state.robot_aliases"
         }
       },
       "reply": {
@@ -112,7 +147,12 @@
           "alias": "Robot alias",
           "status": "ok/not_connected/unknown_device"
         }
-      }
+      },
+      "transcription_keywords": [
+        "find",
+        "locate",
+        "beep"
+      ]
     },
     "get_raw_state": {
       "description": "Debug: everything a robot reports, unparsed",

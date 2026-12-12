@@ -31,7 +31,9 @@
         "set",
         "apply",
         "activate",
-        "start"
+        "start",
+        "scene",
+        "mode"
       ]
     }
   },

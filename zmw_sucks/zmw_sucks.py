@@ -119,9 +119,14 @@ class ZmwSucks(ZmwMqttService):
         self.publish_own_svc_message(f"{alias}/state", state)
 
     def get_runtime_state(self):
-        return {alias: r.get_state() for alias, r in self._roombas.items()}
+        return {
+            "robots": {alias: r.get_state() for alias, r in self._roombas.items()},
+            "robot_aliases": sorted(self._roombas),
+        }
 
     def _send_command(self, cmd, alias):
+        if not alias and len(self._roombas) == 1:
+            alias = next(iter(self._roombas))
         if alias not in self._roombas:
             log.warning("Requested %s for unknown robot '%s'", cmd, alias)
             return {"alias": alias, "status": "unknown_device"}
