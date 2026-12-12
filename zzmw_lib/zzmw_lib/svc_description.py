@@ -45,9 +45,8 @@ import os
 SVC_META_FNAME = 'svc_meta.json'
 
 
-def load_svc_meta(svc_dir):
-    """ The svc_meta.json in svc_dir, or None if the service doesn't have one """
-    path = os.path.join(svc_dir, SVC_META_FNAME)
+def load_svc_meta(path):
+    """ The service description in path (usually <svc dir>/svc_meta.json), or None if there's no such file """
     if not os.path.isfile(path):
         return None
     with open(path, encoding='utf-8') as fp:

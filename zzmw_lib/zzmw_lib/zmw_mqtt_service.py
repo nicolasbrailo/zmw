@@ -1,7 +1,7 @@
 from .zmw_mqtt_base import ZmwMqttBase
 from abc import abstractmethod
 from .logs import build_logger
-from .svc_description import load_svc_meta
+from .svc_description import load_svc_meta, SVC_META_FNAME
 
 import inspect
 import json
@@ -17,12 +17,17 @@ log = build_logger("ZmwMqttService", logging.INFO)
 class ZmwMqttService(ZmwMqttBase):
     """ An ZmwMqttService listens for commands and will send replies over mqtt. It may have dependencies to other services. """
 
-    def __init__(self, cfg, svc_topic, scheduler, svc_deps=[]):
+    def __init__(self, cfg, svc_topic, scheduler, svc_deps=[], svc_meta_path=None):
+        """ svc_meta_path: the service's description; svc_meta.json next to the service's source by default. A
+        reusable base class (eg ButtonActionService) can pass its own. """
         super().__init__(cfg)
         self._svc_topic = svc_topic
         self._svc_meta = None
         if svc_topic is not None:
-            self._svc_meta = load_svc_meta(os.path.dirname(os.path.abspath(inspect.getfile(type(self)))))
+            if svc_meta_path is None:
+                svc_meta_path = os.path.join(os.path.dirname(os.path.abspath(inspect.getfile(type(self)))),
+                                             SVC_META_FNAME)
+            self._svc_meta = load_svc_meta(svc_meta_path)
         if self._svc_topic is not None:
             self.subscribe_with_cb(self._svc_topic, self._on_own_svc_message)
 

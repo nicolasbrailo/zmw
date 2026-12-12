@@ -17,7 +17,7 @@ MQTT_SECTION_HEADER = "## MQTT"
 
 # svc_description only needs the stdlib, so it's importable without the services' deps
 sys.path.insert(0, os.path.join(PROJECT_DIR, "zzmw_lib"))
-from zzmw_lib.svc_description import load_svc_meta  # pylint: disable=wrong-import-position
+from zzmw_lib.svc_description import load_svc_meta, SVC_META_FNAME  # pylint: disable=wrong-import-position
 
 
 def format_payload_table(payload):
@@ -149,7 +149,7 @@ def process_service(svc_dir):
         print(f"  SKIP {svc_name}: no README.md")
         return False
 
-    desc = load_svc_meta(svc_dir)
+    desc = load_svc_meta(os.path.join(svc_dir, SVC_META_FNAME))
     if desc is None:
         print(f"  SKIP {svc_name}: no svc_meta.json")
         return False

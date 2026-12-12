@@ -28,7 +28,7 @@ Usage:
 import os
 import sys
 
-from update_readme_mqtt import load_svc_meta, get_svc_topic
+from update_readme_mqtt import load_svc_meta, get_svc_topic, SVC_META_FNAME
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -63,7 +63,7 @@ def collect_services():
         if not os.path.isfile(py_path):
             continue
 
-        desc = load_svc_meta(svc_dir)
+        desc = load_svc_meta(os.path.join(svc_dir, SVC_META_FNAME))
         if desc is None:
             # Aggregator/monitor services (Dashboard, Servicemon, Assistant) don't
             # expose a service interface; they subscribe broadly and are omitted.
