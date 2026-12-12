@@ -1,5 +1,14 @@
 {
   "description": "Manages cat food dispenser. Handle alerts, schedule, ad-hoc feeding",
+  "transcription_keywords": [
+    "cat",
+    "cats",
+    "kitty",
+    "cut",
+    "feeder",
+    "feeding",
+    "dispenser"
+  ],
   "reads_mqtt_topic": [
     "zigbee2mqtt",
     "zmw_sms"
@@ -25,7 +34,14 @@
           "status": "ok|error",
           "error": "(on failure) description"
         }
-      }
+      },
+      "transcription_keywords": [
+        "feed",
+        "food",
+        "snack",
+        "treat",
+        "give"
+      ]
     },
     "get_history": {
       "description": "Feeding history. Did the cat eat today?",
@@ -43,7 +59,8 @@
             "error?": "string"
           }
         ]
-      }
+      },
+      "assistant_ignore": true
     },
     "get_schedule": {
       "description": "Current feeding schedule",
@@ -58,7 +75,8 @@
             "serving_size": "int"
           }
         ]
-      }
+      },
+      "assistant_ignore": true
     }
   },
   "announcements": {}
