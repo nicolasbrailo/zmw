@@ -4,7 +4,20 @@ Local LLM home assistant: maps natural language ("turn kitchen lights on") to a 
 (`{"service": "ZmwLights", "command": "all_lights_on", "args": {"prefix": "kitchen"}}`) or `DONT_KNOW`.
 Runs CPU-only on `bati.casa` with small Q4_K_M GGUF models via `llama-cpp-python`.
 
-## How it works
+## Rewrite in progress
+
+The service is being rewritten around a fast, LLM-free matcher (`fastmatcher.py`), with the LLM as a fallback.
+- `zmw_assistant.py` + `services_tracker.py` (new): track every service's description (svc_meta.json plus runtime
+  state), refetched when a service comes up or restarts (`started_at` in its meta), and build each service's fast
+  matcher commands from it. `/debug_svcs` and `/debug_cmds` show them; `PUT /fastmatch {"text": ...}` replies with
+  the call a request would make, without making it (the www app is a UI for it). Nothing is executed yet.
+- `fastmatcher.py`: builds commands from service descriptions, and matches requests against them.
+- `tests/`: `test_fastmatcher.py`, against service description snapshots
+  (`tests/svc_descriptions/*_svc_test.json`). Run with `make test`.
+- `old/zmw_assistant.old.py` + `old/services_tracker.old.py`: the previous LLM-only service, kept for reference. The rest of
+  this file describes it.
+
+## How it works (old service)
 
 1. Input arrives via `/assistant_ask` (web UI) or `zmw_speech_to_text` MQTT messages.
 2. System prompt = `_LLM_PREAMBLE` (with few-shot examples) + compacted interfaces of all discovered services.
@@ -16,11 +29,11 @@ Runs CPU-only on `bati.casa` with small Q4_K_M GGUF models via `llama-cpp-python
    (toggle with `llm_use_grammar`).
 4. The reply is executed over MQTT and logged to `/get_history`.
 
-## Files
+## Files (old service)
 
-- `zmw_assistant.py`: service, preamble, `LazyLlama` wrapper, endpoints, CLI overrides
+- `zmw_assistant.old.py`: service, preamble, `LazyLlama` wrapper, endpoints, CLI overrides
   (`--llm-model-path`, `--llm-use-grammar`).
-- `services_tracker.py`: service discovery, `compact_ifaces_for_llm`, `build_gbnf_grammar`, `_SKIP_SERVICES`
+- `services_tracker.old.py`: service discovery, `compact_ifaces_for_llm`, `build_gbnf_grammar`, `_SKIP_SERVICES`
   (services with no useful LLM actions).
 - `models/`: GGUF models (`make download_all_models`) and old model comparison results.
 

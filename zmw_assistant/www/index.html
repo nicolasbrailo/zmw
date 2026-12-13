@@ -7,22 +7,24 @@
 <link rel="manifest" href="manifest.json"/>
 <title>Assistant</title>
 
-<meta charset="UTF-8">
+<meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<link rel="stylesheet" href="/zmw.css" />
+<link rel="stylesheet" href="/zmw.css?v=882f08c9" />
 </head>
 
 <body class="dark">
-  <h1><img src="/favicon.ico" alt="Assistant" /> Assistant</h1>
-  <form method="post" action="/assistant_ask">
-  <textarea name="prompt" rows="4" cols="60"></textarea><br>
-  <label><input type="checkbox" name="dry_run" value="1"> Don't execute</label>
-  <button type="submit">Ask</button>
-</form>
-
-<a href="/debug_llm_context">Debug context</a>
-<a href="/history.html">History</a>
-
+  <h1><img src="/favicon.ico" style="height: 3rem"/>Assistant</h1>
+  <div id="global_loading" class="app-loading">
+    Loading...
+  </div>
+  <div id="global_error_ui" class="card warn no-error">
+    <div id="global_error_msg"></div>
+    <button id="global_error_ui_ack">OK</button>
+  </div>
+  <div id="app_root">
+  </div>
 </body>
 
+<script src="/app.rel.8d996a4d.js"></script>
+<script>z2mStartReactApp('#app_root', Assistant)</script>
 </html>

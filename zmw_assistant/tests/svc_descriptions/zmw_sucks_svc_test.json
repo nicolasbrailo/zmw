@@ -1,0 +1,333 @@
+{
+  "description": "Local-only Roomba control (robot's local MQTT API via roombapy, no cloud). Checks scheduled runs start, and monitors missions: problems are sent over SMS.",
+  "transcription_keywords": [
+    "vacuum",
+    "vacuum cleaner",
+    "roomba",
+    "robot",
+    "hoover",
+    "cleaner"
+  ],
+  "reads_mqtt_topic": [
+    "zmw_unifi_clientmon"
+  ],
+  "writes_mqtt_topic": [
+    "zmw_unifi_clientmon",
+    "zmw_sms"
+  ],
+  "commands": {
+    "get_runtime_state": {
+      "description": "Current state of all robots",
+      "params": {},
+      "reply": {
+        "description": "State of all robots",
+        "payload": {
+          "robots": "Map of robot alias to state (see `<alias>/state`)",
+          "robot_aliases": "Robot aliases"
+        }
+      }
+    },
+    "get_history": {
+      "description": "Last runs of each robot, newest first",
+      "params": {},
+      "reply": {
+        "description": "Map of robot alias to its last runs (missions, and scheduled runs that didn't start), newest first",
+        "payload": {
+          "<alias>": [
+            {
+              "start": "Start, epoch secs (for missed runs, when the miss was detected)",
+              "end": "End, epoch secs, or null while running",
+              "scheduled": "Started by a schedule (the robot's own or the service's)",
+              "scheduled_time": "Scheduled start (HH:MM), if known",
+              "initiator": "Who started it, as reported by the robot (eg 'localApp', 'schedule')",
+              "mission_id": "Robot's mission ID",
+              "minutes": "Mission duration, as last seen while running",
+              "sqft": "Area cleaned, as last seen while running",
+              "problems": "Problems seen during the mission (eg 'is stuck', 'disconnected')",
+              "details": "Robot state when it ended (if not ok), or why the run was missed"
+            }
+          ]
+        }
+      }
+    },
+    "start": {
+      "description": "Start cleaning (or resume, if paused)",
+      "params": {
+        "alias?": {
+          "description": "Robot alias, as in config. Optional if there's only one robot",
+          "values": "runtime_state.robot_aliases"
+        }
+      },
+      "reply": {
+        "description": "start sent to robot (or failed to)",
+        "payload": {
+          "alias": "Robot alias",
+          "status": "ok/not_connected/unknown_device"
+        }
+      },
+      "transcription_keywords": [
+        "start",
+        "clean",
+        "cleaning",
+        "vacuum",
+        "resume"
+      ]
+    },
+    "pause": {
+      "description": "Pause cleaning",
+      "params": {
+        "alias?": {
+          "description": "Robot alias, as in config. Optional if there's only one robot",
+          "values": "runtime_state.robot_aliases"
+        }
+      },
+      "reply": {
+        "description": "pause sent to robot (or failed to)",
+        "payload": {
+          "alias": "Robot alias",
+          "status": "ok/not_connected/unknown_device"
+        }
+      },
+      "transcription_keywords": [
+        "pause"
+      ]
+    },
+    "stop": {
+      "description": "Stop cleaning, and stay where it is",
+      "params": {
+        "alias?": {
+          "description": "Robot alias, as in config. Optional if there's only one robot",
+          "values": "runtime_state.robot_aliases"
+        }
+      },
+      "reply": {
+        "description": "stop sent to robot (or failed to)",
+        "payload": {
+          "alias": "Robot alias",
+          "status": "ok/not_connected/unknown_device"
+        }
+      },
+      "transcription_keywords": [
+        "stop"
+      ]
+    },
+    "dock": {
+      "description": "Stop cleaning, and go back to the dock",
+      "params": {
+        "alias?": {
+          "description": "Robot alias, as in config. Optional if there's only one robot",
+          "values": "runtime_state.robot_aliases"
+        }
+      },
+      "reply": {
+        "description": "dock sent to robot (or failed to)",
+        "payload": {
+          "alias": "Robot alias",
+          "status": "ok/not_connected/unknown_device"
+        }
+      },
+      "transcription_keywords": [
+        "dock",
+        "home",
+        "return",
+        "send"
+      ]
+    },
+    "find": {
+      "description": "Play the locate chime, without moving",
+      "params": {
+        "alias?": {
+          "description": "Robot alias, as in config. Optional if there's only one robot",
+          "values": "runtime_state.robot_aliases"
+        }
+      },
+      "reply": {
+        "description": "find sent to robot (or failed to)",
+        "payload": {
+          "alias": "Robot alias",
+          "status": "ok/not_connected/unknown_device"
+        }
+      },
+      "transcription_keywords": [
+        "find",
+        "locate",
+        "beep"
+      ]
+    },
+    "get_raw_state": {
+      "description": "Debug: everything a robot reports, unparsed",
+      "params": {
+        "alias": {
+          "description": "Robot alias, as in config"
+        }
+      },
+      "reply": {
+        "description": "Everything the robot reports",
+        "payload": {
+          "alias": "Robot alias",
+          "connected": "Connection is up",
+          "reported": {}
+        }
+      }
+    }
+  },
+  "announcements": {
+    "<alias>/state": {
+      "description": "Published when a robot's state changes",
+      "payload": {
+        "alias": "Robot alias, as in config",
+        "connected": "Local connection to robot is up. If false, no other fields are present",
+        "ip": "Robot IP (discovered, unless fixed in config)",
+        "robot_name": "Name the robot reports for itself",
+        "state": "Derived mission state (eg 'Charging', 'Running')",
+        "phase": "Raw cleanMissionStatus phase",
+        "battery_pct": "Battery %",
+        "bin_full": "Bin is full",
+        "error_code": "Error code, or null",
+        "error": "Error message, or null",
+        "mission": {
+          "id": "Mission ID",
+          "cycle": "Mission type (eg 'clean', 'none')",
+          "initiator": "Who started it (eg 'localApp', 'schedule', 'rmtApp')",
+          "start_time": "Mission start, epoch secs",
+          "minutes": "Mission duration so far",
+          "sqft": "Area cleaned so far",
+          "recharge_minutes": "Minutes until recharge completes, mid mission",
+          "expire_minutes": "Minutes until the mission is abandoned, if paused"
+        },
+        "lifetime": {
+          "runtime_hours": "Total runtime, hours part",
+          "runtime_minutes": "Total runtime, minutes part",
+          "sqft": "Total area cleaned",
+          "missions": "Missions started",
+          "missions_ok": "Missions completed",
+          "missions_failed": "Missions failed",
+          "missions_cancelled": "Missions cancelled",
+          "avg_mission_minutes": "Average mission duration",
+          "stuck_count": "Times the robot got stuck"
+        },
+        "battery": {
+          "charge_cycles": "Battery charge cycles",
+          "est_capacity_mah": "Estimated battery capacity, mAh",
+          "manufacture_date": "Battery manufacture date"
+        },
+        "settings": {
+          "passes": "auto/one/two",
+          "bin_pause": "Stop cleaning when the bin is full",
+          "child_lock": "Robot buttons disabled"
+        },
+        "schedule": {
+          "paused": "Schedule is on hold",
+          "timezone": "Robot timezone, schedule times are local to it",
+          "entries": [
+            {
+              "enabled": "Entry is active",
+              "days": [
+                "Mon",
+                "..."
+              ],
+              "day_nums": "Days, 0 = Sunday",
+              "hour": "Start hour",
+              "min": "Start minute",
+              "command": "Usually 'start'"
+            }
+          ]
+        },
+        "service_schedule": "Schedule from the service config, run by the service, or null. Same format as schedule (times local to the service), plus 'ignored': true if the robot has its own schedule, so this one isn't run",
+        "wifi": {
+          "rssi": "Signal strength, dBm",
+          "snr": "Signal to noise ratio"
+        },
+        "position_supported": "Robot answers position requests (null until known)",
+        "position": "Last known position, or null: {x_m, y_m, theta_rad}, origin at the dock"
+      }
+    }
+  },
+  "meta": {
+    "name": "ZmwSucks",
+    "systemd_name": "zmw_sucks",
+    "mqtt_topic": "zmw_sucks",
+    "www": "http://10.0.0.10:4222"
+  },
+  "runtime_state": {
+    "robots": {
+      "Roomba kitchen": {
+        "alias": "Roomba kitchen",
+        "connected": true,
+        "ip": "10.0.0.120",
+        "robot_name": "Roomba",
+        "state": "Charging",
+        "phase": "charge",
+        "battery_pct": 100,
+        "bin_full": false,
+        "error_code": null,
+        "error": null,
+        "mission": {
+          "id": "01M9J8PAX0JDKQYY9ZTEDSA5ZY",
+          "cycle": "none",
+          "initiator": "schedule",
+          "start_time": 1796983172,
+          "minutes": 0,
+          "sqft": null,
+          "recharge_minutes": 0,
+          "expire_minutes": 0
+        },
+        "lifetime": {
+          "runtime_hours": 342,
+          "runtime_minutes": 33,
+          "sqft": 53000,
+          "missions": 327,
+          "missions_ok": 185,
+          "missions_failed": 89,
+          "missions_cancelled": 53,
+          "avg_mission_minutes": 193,
+          "stuck_count": 160
+        },
+        "battery": {
+          "charge_cycles": 160,
+          "est_capacity_mah": 1879,
+          "manufacture_date": "2023-10-9"
+        },
+        "settings": {
+          "passes": "one",
+          "bin_pause": false,
+          "child_lock": false
+        },
+        "schedule": {
+          "paused": false,
+          "timezone": "Europe/London",
+          "entries": [
+            {
+              "enabled": true,
+              "days": [
+                "Mon",
+                "Tue",
+                "Thu",
+                "Fri"
+              ],
+              "day_nums": [
+                1,
+                2,
+                4,
+                5
+              ],
+              "hour": 10,
+              "min": 0,
+              "command": "start"
+            }
+          ]
+        },
+        "service_schedule": null,
+        "wifi": {
+          "rssi": -48,
+          "snr": 16
+        },
+        "position_supported": null,
+        "position": null
+      }
+    },
+    "robot_aliases": [
+      "Roomba kitchen"
+    ]
+  }
+}

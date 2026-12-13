@@ -1,0 +1,58 @@
+{
+  "description": "Scenes: named sets of light and device states, applied on request",
+  "transcription_keywords": [
+    "scene",
+    "scenes",
+    "mode"
+  ],
+  "reads_mqtt_topic": [
+    "zigbee2mqtt"
+  ],
+  "writes_mqtt_topic": [
+    "zigbee2mqtt"
+  ],
+  "commands": {
+    "apply_scene": {
+      "description": "Apply a scene",
+      "params": {
+        "scene": {
+          "description": "Scene name",
+          "values": "runtime_state.scenes"
+        }
+      },
+      "reply": {
+        "description": "Whether the scene was applied",
+        "payload": {
+          "success": "true, if the scene was applied",
+          "error": "Why it wasn't (eg unknown scene)"
+        }
+      },
+      "transcription_keywords": [
+        "set",
+        "apply",
+        "activate",
+        "start",
+        "scene",
+        "mode"
+      ]
+    }
+  },
+  "announcements": {},
+  "meta": {
+    "name": "Baticasa",
+    "systemd_name": "baticasa",
+    "mqtt_topic": "baticasa",
+    "www": "http://10.0.0.10:4221"
+  },
+  "runtime_state": {
+    "scenes": [
+      "KitchenDinnerTime",
+      "KitchenGezellig",
+      "OliviaA_Dormir",
+      "TVRoomAfterDinner",
+      "TVRoomPlaystation",
+      "TVRoomSubIsTooLoud",
+      "WorldOff"
+    ]
+  }
+}
