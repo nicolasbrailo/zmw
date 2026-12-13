@@ -61,6 +61,11 @@ MATCHES = {
     "cocina lights off": _call(*LIGHTS_OFF, prefix="Cocina"),
     "lights off in the cocina": _call(*LIGHTS_OFF, prefix="Cocina"),
     "turn off the lights": _call(*LIGHTS_OFF),
+    # 'all' is a filler, not part of a name ('BatioficinaWall' can be said as 'wall')
+    "all lights off": _call(*LIGHTS_OFF),
+    "turn off all the lights": _call(*LIGHTS_OFF),
+    "all lights on": _call(*LIGHTS_ON),
+    "turn on the wall": _call(*LIGHTS_ON, prefix="BatioficinaWall"),
     "turn of the lights in tv room": _call(*LIGHTS_OFF, prefix="TVRoom"),
     "turn the lites on in the kocina": _call(*LIGHTS_ON, prefix="Cocina"),
     "switch on tv room snoopy": _call(*LIGHTS_ON, prefix="TVRoomSnoopy"),

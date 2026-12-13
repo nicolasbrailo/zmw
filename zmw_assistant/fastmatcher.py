@@ -125,6 +125,8 @@ _FILLERS = {'the', 'a', 'an', 'please', 'can', 'could', 'would', 'you', 'will', 
 # How alike a said word must be to a vocabulary word, and words to a param value's name, to count as the same
 _WORD_MATCH_CUTOFF = 0.8
 _SLOT_MATCH_CUTOFF = 0.85
+# Shorter names must be heard exactly: one wrong letter is too large a part of a short word ('all' vs 'wall')
+_SLOT_MIN_FUZZY_LEN = 5
 # A request starting with one of these is a question, not a command
 _QUESTION_WORDS = {'is', 'are', 'was', 'were', 'did', 'does', 'do', 'what', 'which', 'how', 'why', 'when', 'where'}
 
@@ -169,14 +171,18 @@ def _find_phrases(tokens, wanted):
 
 def _find_slot(tokens, cmd, debug):
     """ Best (param, value, (start, end)) for any of cmd's slots in tokens, or None. Whole names win over part of
-    one, then longer matches. """
+    one, then longer matches. Filler words are never (all of) a name. """
     best = None
     for pname, forms in cmd.slots.items():
         longest = max(len(f.split()) for f in forms)
         for n in range(longest, 0, -1):
             for i in range(len(tokens) - n + 1):
+                if all(t in _FILLERS for t in tokens[i:i + n]):
+                    continue
                 said = ' '.join(tokens[i:i + n])
                 for form, (value, whole) in forms.items():
+                    if len(form) < _SLOT_MIN_FUZZY_LEN and said != form:
+                        continue
                     score = _similar(said, form, _SLOT_MATCH_CUTOFF)
                     if not score:
                         continue
