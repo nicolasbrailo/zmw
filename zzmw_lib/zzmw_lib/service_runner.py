@@ -110,11 +110,10 @@ def _create_www_server(AppClass, cfg):
             return ""
 
         def log_error(self, format, *args):
-            # Suppress errors from HTTPS requests hitting HTTP server
-            if args:
-                msg = str(args)
-                if 'Bad request version' in msg or 'Bad HTTP/0.9 request type' in msg:
-                    return
+            # Suppress errors from HTTPS requests hitting HTTP server (\x16\x03 is TLS record header). The error message
+            # depends on how the random handshake bytes split on whitespace, so check the request line instead
+            if getattr(self, 'requestline', '').startswith('\x16\x03'):
+                return
             super().log_error(format, *args)
 
         def log_request(self, code='-', size='-'):
