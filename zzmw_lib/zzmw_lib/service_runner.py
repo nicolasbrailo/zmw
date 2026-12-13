@@ -75,12 +75,15 @@ def _monkeypatch_service_meta(cls, wwwurl):
     # Add get_service_meta to the class before instantiation (in case it's abstract)
     if getattr(getattr(cls, 'get_service_meta', None), '__isabstractmethod__', False):
         systemd_name = _get_systemd_name(cls)
+        # Lets other services tell a restart apart from a periodic announcement
+        started_at = time.time()
         def _get_service_meta(self):
             return {
                 "name": cls.__name__,
                 "systemd_name": systemd_name,
                 "mqtt_topic": self.get_service_mqtt_topic(),
                 "www": wwwurl,
+                "started_at": started_at,
             }
         cls.get_service_meta = _get_service_meta
         # Clear from abstract methods set so ABC allows instantiation
