@@ -9,9 +9,13 @@ from zzmw_lib.service_runner import service_runner
 from zzmw_lib.logs import build_logger
 
 from fastmatcher import build_commands, command_warnings, match
+from request_history import RequestHistory
 from services_tracker import ServicesTracker
 
 log = build_logger("ZmwAssistant")
+
+# Requests kept in the history
+_HISTORY_LEN = 500
 
 
 class ZmwAssistant(ZmwMqttServiceMonitor):
@@ -21,11 +25,13 @@ class ZmwAssistant(ZmwMqttServiceMonitor):
         self._commands_lock = threading.Lock()
         self._commands = {}
         self._svcs = ServicesTracker(self, on_description=self._on_service_description)
+        self._history = RequestHistory(_HISTORY_LEN)
 
         www.register_www_dir(os.path.join(pathlib.Path(__file__).parent.resolve(), 'www'))
         www.serve_url('/debug_svcs', self._svcs.get_services)
         www.serve_url('/debug_cmds', self._debug_commands)
         www.serve_url('/fastmatch', self._fastmatch, methods=['PUT'])
+        www.serve_url('/history', self._history.get)
 
     def _on_service_description(self, svc_name, desc):
         """ A service (re)described itself: rebuild only its commands """
@@ -56,10 +62,13 @@ class ZmwAssistant(ZmwMqttServiceMonitor):
         cmd, result = match(text, self.get_commands())
         if cmd is None:
             log.info("Fast matcher: no match for '%s': %s", text, result)
-            return {'text': text, 'no_match': result}
-        log.info("Fast matcher: '%s' -> %s %s", text, cmd, result)
-        return {'text': text, 'service': cmd.service, 'command': cmd.name, 'args': result,
-                'mqtt_topic': f"{cmd.topic}/{cmd.name}"}
+            response = {'text': text, 'no_match': result}
+        else:
+            log.info("Fast matcher: '%s' -> %s %s", text, cmd, result)
+            response = {'text': text, 'service': cmd.service, 'command': cmd.name, 'args': result,
+                        'mqtt_topic': f"{cmd.topic}/{cmd.name}"}
+        self._history.add(text, response)
+        return response
 
     def _on_connect(self, client, userdata, flags, ret_code, props):
         super()._on_connect(client, userdata, flags, ret_code, props)

@@ -1,5 +1,5 @@
-// Max requests kept in the results list
-const MAX_RESULTS = 20;
+// Requests may also come from other clients (eg speech to text), so refresh the history now and then
+const HISTORY_POLL_MS = 10000;
 
 class Assistant extends React.Component {
   static buildProps(api_base_path = '') {
@@ -14,10 +14,24 @@ class Assistant extends React.Component {
     this.state = {
       text: '',
       pending: false,
-      // Newest first: what each request would do (the matcher's reply)
-      results: [],
+      // Newest first: {time, request, response}, response being what the request would do
+      history: null,
     };
     this.onSubmit = this.onSubmit.bind(this);
+    this.fetchHistory = this.fetchHistory.bind(this);
+  }
+
+  componentDidMount() {
+    this.fetchHistory();
+    this.poller = mPoll(this.fetchHistory, HISTORY_POLL_MS);
+  }
+
+  componentWillUnmount() {
+    this.poller?.stop();
+  }
+
+  fetchHistory() {
+    mJsonGet(`${this.props.api_base_path}/history`, (history) => this.setState({ history }));
   }
 
   onSubmit(e) {
@@ -28,12 +42,9 @@ class Assistant extends React.Component {
     }
     this.setState({ pending: true });
     mJsonPut(`${this.props.api_base_path}/fastmatch`, { text },
-      (res) => {
-        this.setState((prev) => ({
-          pending: false,
-          text: '',
-          results: [res, ...prev.results].slice(0, MAX_RESULTS),
-        }));
+      () => {
+        this.setState({ pending: false, text: '' });
+        this.fetchHistory();
       },
       () => this.setState({ pending: false }));
   }
@@ -44,6 +55,31 @@ class Assistant extends React.Component {
     }
     const args = Object.keys(res.args).length ? JSON.stringify(res.args) : '';
     return (<span className="text-ok"><code>{res.mqtt_topic}</code> {args}</span>);
+  }
+
+  renderHistory() {
+    if (this.state.history === null) {
+      return (<p>Loading history...</p>);
+    }
+    if (this.state.history.length === 0) {
+      return (<p>No requests yet</p>);
+    }
+    return (
+      <table className="plain-table">
+        <thead>
+          <tr><th>Time</th><th>Request</th><th>Would call</th></tr>
+        </thead>
+        <tbody>
+          {this.state.history.map((entry, idx) => (
+            <tr key={idx}>
+              <td className="text-small">{new Date(entry.time * 1000).toLocaleString()}</td>
+              <td>{entry.request}</td>
+              <td>{this.renderAction(entry.response)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
   }
 
   render() {
@@ -61,21 +97,8 @@ class Assistant extends React.Component {
         </form>
         <p className="text-small">Shows what the request would do, without doing it.</p>
 
-        {this.state.results.length > 0 && (
-          <table className="plain-table">
-            <thead>
-              <tr><th>Request</th><th>Would call</th></tr>
-            </thead>
-            <tbody>
-              {this.state.results.map((res, idx) => (
-                <tr key={idx}>
-                  <td>{res.text}</td>
-                  <td>{this.renderAction(res)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <h2>History</h2>
+        {this.renderHistory()}
 
         <p>
           <a href={`${this.props.api_base_path}/debug_cmds`}>Known commands</a>

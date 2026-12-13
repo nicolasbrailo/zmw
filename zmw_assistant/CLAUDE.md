@@ -12,6 +12,8 @@ The service is being rewritten around a fast, LLM-free matcher (`fastmatcher.py`
   matcher commands from it. `/debug_svcs` and `/debug_cmds` show them; `PUT /fastmatch {"text": ...}` replies with
   the call a request would make, without making it (the www app is a UI for it). Nothing is executed yet.
 - `fastmatcher.py`: builds commands from service descriptions, and matches requests against them.
+- `request_history.py`: the last requests and their replies (`/history`, shown in the www app), persisted in the
+  runtime state cache.
 - `tests/`: `test_fastmatcher.py`, against service description snapshots
   (`tests/svc_descriptions/*_svc_test.json`). Run with `make test`.
 - `old/zmw_assistant.old.py` + `old/services_tracker.old.py`: the previous LLM-only service, kept for reference. The rest of
