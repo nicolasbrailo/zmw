@@ -13,17 +13,18 @@ _STATE_KEY = "zmw_assistant_request_history"
 
 
 class RequestHistory:
-    """ The last max_len requests, as {time, request, response}. Thread safe: requests come from www (and MQTT, later)
-    while www reads it. """
+    """ The last max_len requests, as {time, source, request, response}: source is where the request came from (www,
+    or the source of a transcription, eg homeboard/kitchen). Thread safe: requests come from www and MQTT while www
+    reads it. """
     def __init__(self, max_len):
         self._lock = threading.Lock()
         self._requests = deque(runtime_state_cache_get(_STATE_KEY) or [], maxlen=max_len)
         if self._requests:
             log.info("Restored %d requests from history", len(self._requests))
 
-    def add(self, request, response):
+    def add(self, request, response, source):
         with self._lock:
-            self._requests.append({'time': time.time(), 'request': request, 'response': response})
+            self._requests.append({'time': time.time(), 'source': source, 'request': request, 'response': response})
             runtime_state_cache_set(_STATE_KEY, list(self._requests))
 
     def get(self):

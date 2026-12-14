@@ -17,6 +17,11 @@ log = build_logger("ZmwAssistant")
 # Requests kept in the history
 _HISTORY_LEN = 500
 
+# ZmwSpeechToText announces every transcription to everyone (wake word checks, SMS voice notes, ...): only the ones
+# whose requester says they're for the assistant are requests
+_STT_TOPIC = 'zmw_speech_to_text'
+_STT_PURPOSE = 'assistant'
+
 
 class ZmwAssistant(ZmwMqttServiceMonitor):
     def __init__(self, cfg, www, sched):
@@ -32,6 +37,8 @@ class ZmwAssistant(ZmwMqttServiceMonitor):
         www.serve_url('/debug_cmds', self._debug_commands)
         www.serve_url('/fastmatch', self._fastmatch, methods=['PUT'])
         www.serve_url('/history', self._history.get)
+
+        self.subscribe_with_cb(_STT_TOPIC, self._on_stt_message)
 
     def _on_service_description(self, svc_name, desc):
         """ A service (re)described itself: rebuild only its commands """
@@ -59,6 +66,28 @@ class ZmwAssistant(ZmwMqttServiceMonitor):
     def _fastmatch(self):
         """ The service call a request would make, without making it """
         text = (FlaskRequest.get_json(silent=True) or {}).get('text', '')
+        return self._handle_request(text, 'www')
+
+    def _on_stt_message(self, subtopic, payload):
+        """ A transcription meant for the assistant is a request, like a /fastmatch one. Everything else on the STT
+        topic (other transcriptions, failures, requests to it) isn't for us. """
+        if subtopic != 'transcription' or not isinstance(payload, dict):
+            return
+        source = payload.get('source')
+        purpose = payload.get('transcription_purpose')
+        if purpose != _STT_PURPOSE:
+            log.debug("Ignoring transcription from %s with purpose %r", source, purpose)
+            return
+        text = payload.get('text')
+        text = text.strip() if isinstance(text, str) else ''
+        if not text:
+            log.info("Ignoring empty transcription from %s", source)
+            return
+        log.info("Transcription from %s: '%s'", source, text)
+        self._handle_request(text, source if isinstance(source, str) else 'stt')
+
+    def _handle_request(self, text, source):
+        """ Match a request and record it in the history; the service call it would make, without making it """
         cmd, result = match(text, self.get_commands())
         if cmd is None:
             log.info("Fast matcher: no match for '%s': %s", text, result)
@@ -67,7 +96,7 @@ class ZmwAssistant(ZmwMqttServiceMonitor):
             log.info("Fast matcher: '%s' -> %s %s", text, cmd, result)
             response = {'text': text, 'service': cmd.service, 'command': cmd.name, 'args': result,
                         'mqtt_topic': f"{cmd.topic}/{cmd.name}"}
-        self._history.add(text, response)
+        self._history.add(text, response, source)
         return response
 
     def _on_connect(self, client, userdata, flags, ret_code, props):

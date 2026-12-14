@@ -54,6 +54,11 @@ class SpeechToText extends React.Component {
                       request {String(entry.req_id)}
                     </span>
                   )}
+                  {entry.transcription_purpose != null && (
+                    <span className="entry-meta">
+                      for {entry.transcription_purpose}
+                    </span>
+                  )}
                   {entry.transcribe_s != null && (
                     <span className="entry-meta">
                       {entry.transcribe_s.toFixed(2)}s for {entry.audio_s.toFixed(1)}s of audio

@@ -11,6 +11,9 @@ The service is being rewritten around a fast, LLM-free matcher (`fastmatcher.py`
   state), refetched when a service comes up or restarts (`started_at` in its meta), and build each service's fast
   matcher commands from it. `/debug_svcs` and `/debug_cmds` show them; `PUT /fastmatch {"text": ...}` replies with
   the call a request would make, without making it (the www app is a UI for it). Nothing is executed yet.
+  ZmwSpeechToText `transcription` announcements are requests too, but only those with `transcription_purpose`
+  `assistant` (eg what a homeboard heard after its wake word): every transcription is announced to everyone, and
+  the rest (wake word checks, SMS voice notes, HTTP uploads) aren't meant for the assistant.
 - `fastmatcher.py`: builds commands from service descriptions, and matches requests against them.
 - `request_history.py`: the last requests and their replies (`/history`, shown in the www app), persisted in the
   runtime state cache.

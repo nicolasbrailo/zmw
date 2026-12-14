@@ -164,9 +164,10 @@ for recordings, below.
 
 A recording's trigger audio goes to `<name>.trigger.wav` (`ww_trigger_file` in the `.json`; null when the device
 didn't send it). Each saved recording is sent to ZmwSpeechToText: `transcribe` with its `wav_path`, `source`
-`homeboard/<prefix>` (who asked, as ZmwSpeechToText's history and UI show it) and `req_id` the file's name without
-`.wav`. Its answer echoes all three, and is only taken if they match an event that still exists and the homeboard
-its `.json` says recorded it. What it understood (`text`, `confidence`, `transcribe_s`) is added to the `.json` as
+`homeboard/<prefix>` (who asked, as ZmwSpeechToText's history and UI show it), `req_id` the file's name without
+`.wav`, and `transcription_purpose` `assistant`, so ZmwAssistant acts on what it says (a trigger check's is
+`wakeword_check` instead, which ZmwAssistant ignores). Its answer echoes them all, and is only taken if its path,
+source and req_id match an event that still exists and the homeboard its `.json` says recorded it. What it understood (`text`, `confidence`, `transcribe_s`) is added to the `.json` as
 `transcription`; if it couldn't transcribe it (`transcription_failed`), `transcription` is `{"error"}` instead, and
 the device is sent an empty transcription, so it says nothing was understood rather than wait until it gives up.
 As it is sent, the homeboard is told on `<prefix>/cmd/voice/processing` (`{"id"}`), so it shows "Transcribing…"

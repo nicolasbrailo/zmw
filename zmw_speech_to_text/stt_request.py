@@ -2,14 +2,17 @@
 
 _MAX_SOURCE_LEN = 64
 _MAX_REQ_ID_LEN = 128
+_MAX_PURPOSE_LEN = 64
 
 
 def request_tags(msg):
-    """(source, req_id) of a transcribe request.
+    """(source, req_id, transcription_purpose) of a transcribe request.
 
     `source` says who asked (eg "homeboard/kitchen"): it's shown in the history and the UI, and announced with the
-    result. `req_id` is the requester's own id for the request, never interpreted here. Both are optional: a
-    missing or unusable source is "mqtt", a missing or unusable req_id is None.
+    result. `req_id` is the requester's own id for the request, never interpreted here. `transcription_purpose` says
+    what the text is for, so listeners know whether to act on it (eg ZmwAssistant only takes "assistant"); it isn't
+    interpreted here either. All are optional: a missing or unusable source is "mqtt", a missing or unusable req_id
+    or transcription_purpose is None.
     """
     source = msg.get('source') if isinstance(msg, dict) else None
     if not isinstance(source, str) or not source.strip() or len(source) > _MAX_SOURCE_LEN:
@@ -19,4 +22,9 @@ def request_tags(msg):
         req_id = None
     elif isinstance(req_id, str) and (not req_id or len(req_id) > _MAX_REQ_ID_LEN):
         req_id = None
-    return source.strip(), req_id
+    purpose = msg.get('transcription_purpose') if isinstance(msg, dict) else None
+    if not isinstance(purpose, str) or not purpose.strip() or len(purpose) > _MAX_PURPOSE_LEN:
+        purpose = None
+    else:
+        purpose = purpose.strip()
+    return source.strip(), req_id, purpose

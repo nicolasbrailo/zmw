@@ -17,7 +17,7 @@ Offline speech-to-text service using NVIDIA's Canary 180M flash model (int8, thr
 ## WWW
 
 - `/` -- Monitoring UI (served from `www/` directory)
-- `POST /transcribe` -- Upload raw audio bytes, returns JSON `{source, req_id, file, text, confidence, audio_s, transcribe_s}`, or a 422 with `{source, req_id, file, error}` (also announced as `transcription_failed`) if it can't be decoded
+- `POST /transcribe` -- Upload raw audio bytes, returns JSON `{source, req_id, transcription_purpose, file, text, confidence, audio_s, transcribe_s}`, or a 422 with `{source, req_id, transcription_purpose, file, error}` (also announced as `transcription_failed`) if it can't be decoded
 - `GET /history` -- Last 20 transcription results as a JSON array, failures included (with `error` instead of `text`). Entries with a file also have `file_shown` (the path relative to its `allowed_paths` dir's parent, eg
   `tmp/zmw_homeboard_wakeword/x.wav`) and `file_downloadable` (whether `/audio` can serve it), for the UI; the MQTT history doesn't
 - `GET /audio?path=<file>` -- Download the audio of a history entry: only files in the history, and in `allowed_paths`
@@ -30,9 +30,15 @@ an id of its own, `req_id` (a string or an int; null if missing). Both are echoe
 Several requests can be in flight (they're decoded one at a time); each answer carries its own `file`, `source` and
 `req_id`, in whatever order they finish.
 
+Every transcription is announced to everyone, so a request may also say what its text is for, in
+`transcription_purpose` (a string; null if missing). It's echoed back like `req_id`, and listeners use it to tell
+whether to act on a transcription: ZmwAssistant only acts on `assistant`, eg what a homeboard heard after its wake
+word, and not on a homeboard's wake word check (`wakeword_check`). SMS voice notes and HTTP uploads have none, so
+nothing acts on them on its own; their requesters (or a later change) decide what to do with them.
+
 A request that can't be transcribed (path not in `allowed_paths`, no such file, audio that can't be decoded, no path
-at all) gets a `transcription_failed` announcement instead, `{source, req_id, file, error}`, so its requester
-needn't wait. Silence isn't a failure: it's a `transcription` with empty `text`.
+at all) gets a `transcription_failed` announcement instead, `{source, req_id, transcription_purpose, file, error}`,
+so its requester needn't wait. Silence isn't a failure: it's a `transcription` with empty `text`.
 
 Nor is speech the model didn't understand, which is also an empty `text`. When Canary finds no speech it wants to end
 the transcript at once, and sherpa-onnx then forces some token out: that comes back as punctuation only (usually `.`),
@@ -62,6 +68,7 @@ Transcribe audio. Answered with a transcription, or transcription_failed
 | `path?` | (fallback) Local path to audio |
 | `source?` | Who asked (eg homeboard/kitchen), echoed back and shown in the history; default mqtt |
 | `req_id?` | The requester's own id for this request (string or int), echoed back |
+| `transcription_purpose?` | What the text is for (eg assistant, wakeword_check), echoed back so listeners can tell whether to act on it; ZmwAssistant only acts on assistant. Default null |
 
 #### `get_history`
 
@@ -71,7 +78,7 @@ _No parameters._
 
 Reply on `get_history_reply`: Transcription history, failures included (those have error instead of text)
 
-Payload: `[{'source': 'Who asked', 'req_id': "The request's req_id, or null", 'file': 'Path', 'text': 'Result', 'confidence': 'Confidence metrics', 'audio_s': 'Audio length (s)', 'transcribe_s': 'Transcription time (s)', 'error?': 'Why it failed'}]`
+Payload: `[{'source': 'Who asked', 'req_id': "The request's req_id, or null", 'transcription_purpose': "The request's transcription_purpose, or null", 'file': 'Path', 'text': 'Result', 'confidence': 'Confidence metrics', 'audio_s': 'Audio length (s)', 'transcribe_s': 'Transcription time (s)', 'error?': 'Why it failed'}]`
 
 ### Announcements
 
@@ -83,6 +90,7 @@ A transcription completed
 |-------|-------------|
 | `source` | http|sms|mqtt, or the request's source |
 | `req_id` | The request's req_id, or null |
+| `transcription_purpose` | The request's transcription_purpose, or null (always null for SMS voice notes and HTTP uploads) |
 | `file?` | Path to file |
 | `text` | Result; empty if nothing was understood |
 | `confidence` | {'language': "Detected lang (null: Canary doesn't report it)", 'language_prob': 'Lang confidence (null)', 'avg_log_prob': 'Transcription confidence (null)', 'no_speech_prob': 'Probability of no speech (null)'} |
@@ -97,5 +105,6 @@ A transcribe request (or an SMS voice note, or an HTTP upload) couldn't be trans
 |-------|-------------|
 | `source` | As in transcription |
 | `req_id` | As in transcription |
+| `transcription_purpose` | As in transcription |
 | `file` | Path to file, or null if the request had none |
 | `error` | Why |

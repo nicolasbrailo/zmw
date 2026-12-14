@@ -19,6 +19,9 @@
         },
         "req_id?": {
           "description": "The requester's own id for this request (string or int), echoed back"
+        },
+        "transcription_purpose?": {
+          "description": "What the text is for (eg assistant, wakeword_check), echoed back so listeners can tell whether to act on it; ZmwAssistant only acts on assistant. Default null"
         }
       }
     },
@@ -31,6 +34,7 @@
           {
             "source": "Who asked",
             "req_id": "The request's req_id, or null",
+            "transcription_purpose": "The request's transcription_purpose, or null",
             "file": "Path",
             "text": "Result",
             "confidence": "Confidence metrics",
@@ -48,6 +52,7 @@
       "payload": {
         "source": "http|sms|mqtt, or the request's source",
         "req_id": "The request's req_id, or null",
+        "transcription_purpose": "The request's transcription_purpose, or null (always null for SMS voice notes and HTTP uploads)",
         "file?": "Path to file",
         "text": "Result; empty if nothing was understood",
         "confidence": {
@@ -65,6 +70,7 @@
       "payload": {
         "source": "As in transcription",
         "req_id": "As in transcription",
+        "transcription_purpose": "As in transcription",
         "file": "Path to file, or null if the request had none",
         "error": "Why"
       }

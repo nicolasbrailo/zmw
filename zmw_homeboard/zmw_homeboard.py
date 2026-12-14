@@ -111,6 +111,10 @@ def _wakeword_req_id(wav_path):
 
 # The source of our transcribe requests: who asked, as ZmwSpeechToText shows it, and how we know an answer is ours
 _STT_SOURCE_PREFIX = 'homeboard/'
+# The transcription_purpose of our transcribe requests: what's said after the wake word is for ZmwAssistant, which
+# ignores every other transcription, and a trigger check is only for us
+_STT_PURPOSE_RECORDING = 'assistant'
+_STT_PURPOSE_TRIGGER_CHECK = 'wakeword_check'
 
 
 def _prune_wakeword_dir(wakeword_dir):
@@ -488,17 +492,19 @@ class ZmwHomeboard(ZmwMqttService):
             json.dump(meta, fp)
         return path, trigger_file
 
-    def _request_transcription(self, path, hb_id):
+    def _request_transcription(self, path, hb_id, purpose):
         """Ask ZmwSpeechToText to transcribe a wake word event's audio; False if it can't be asked.
 
         The result comes back as its transcription (or transcription_failed) announcement, which echoes the
-        path, source and req_id (see _our_stt_answer).
+        path, source and req_id (see _our_stt_answer), and `purpose` (_STT_PURPOSE_*), which says whether
+        ZmwAssistant should act on it.
         """
         try:
             self.message_svc("ZmwSpeechToText", "transcribe", {
                 "wav_path": path,
                 "source": f"{_STT_SOURCE_PREFIX}{hb_id}",
                 "req_id": _wakeword_req_id(path),
+                "transcription_purpose": purpose,
             })
         except RuntimeError:
             # Not discovered yet (or not running)
@@ -535,7 +541,7 @@ class ZmwHomeboard(ZmwMqttService):
         with self._ww_checks_lock:
             self._ww_checks[path] = (hb_id, trig['id'], timer)
         timer.start()
-        if not self._request_transcription(path, hb_id):
+        if not self._request_transcription(path, hb_id, _STT_PURPOSE_TRIGGER_CHECK):
             self._settle_wakeword_check(path, False, '', "can't reach ZmwSpeechToText", error='stt_unavailable')
         _prune_wakeword_dir(self._wakeword_dir)
 
@@ -573,7 +579,7 @@ class ZmwHomeboard(ZmwMqttService):
         log.info("Saved wake word recording %s from '%s' (wake word score %s) to %s%s", req['id'], hb_id,
                  req['ww_score'], path, f", trigger audio to {trigger_file}" if trigger_file else "")
         _prune_wakeword_dir(self._wakeword_dir)
-        if not self._request_transcription(path, hb_id):
+        if not self._request_transcription(path, hb_id, _STT_PURPOSE_RECORDING):
             # Rather than leave the device waiting until it gives up
             self._core.voice_transcription(hb_id, req['id'], '')
             return

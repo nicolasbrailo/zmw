@@ -63,7 +63,7 @@ class ZmwSpeechToText(ZmwMqttService):
         audio_bytes = request.get_data()
         if not audio_bytes:
             return json.dumps({'error': 'No audio data received'}), 400
-        tags = {'source': 'http', 'req_id': None, 'file': None}
+        tags = {'source': 'http', 'req_id': None, 'transcription_purpose': None, 'file': None}
         try:
             text, confidence, timing = self._stt.transcribe_bytes(audio_bytes)
         except Exception as ex:  # pylint: disable=broad-exception-caught
@@ -126,11 +126,11 @@ class ZmwSpeechToText(ZmwMqttService):
         # Run off MQTT thread — transcription is slow
         threading.Thread(
             target=self._transcribe_and_publish,
-            args=(path, 'sms', None), daemon=True).start()
+            args=(path, 'sms', None, None), daemon=True).start()
 
-    def _transcribe_and_publish(self, path, source, req_id):
-        # Echoed back as they came, so the requester can tell which request this answers
-        tags = {'source': source, 'req_id': req_id, 'file': path}
+    def _transcribe_and_publish(self, path, source, req_id, purpose):
+        # Echoed back as they came, so the requester can tell which request this answers, and listeners what it's for
+        tags = {'source': source, 'req_id': req_id, 'transcription_purpose': purpose, 'file': path}
         if not self._audio_allowlist.check(path):
             self._publish_failure(tags, "Path not in allowed_paths")
             return
@@ -151,8 +151,8 @@ class ZmwSpeechToText(ZmwMqttService):
 
     def _publish_failure(self, tags, error):
         """Say a request won't get a transcription, so its requester needn't wait for one."""
-        log.warning("Transcription for %s (req_id %s) of %s failed: %s",
-                    tags['source'], tags['req_id'], tags['file'], error)
+        log.warning("Transcription for %s (req_id %s, purpose %s) of %s failed: %s",
+                    tags['source'], tags['req_id'], tags['transcription_purpose'], tags['file'], error)
         result = {**tags, 'error': error}
         self._history.append(result)
         self.publish_own_svc_message("transcription_failed", result)
@@ -173,16 +173,17 @@ class ZmwSpeechToText(ZmwMqttService):
                 log.warning("Ignoring unknown message '%s'", subtopic)
 
     def _on_mqtt_transcribe(self, msg):
-        source, req_id = request_tags(msg)
+        source, req_id, purpose = request_tags(msg)
         path = msg.get('wav_path', msg.get('path')) if isinstance(msg, dict) else None
         if not path:
             log.error("MQTT transcribe request has no path: %s", msg)
-            self._publish_failure({'source': source, 'req_id': req_id, 'file': None}, "Request has no path")
+            self._publish_failure({'source': source, 'req_id': req_id, 'transcription_purpose': purpose, 'file': None},
+                                  "Request has no path")
             return
         # Run off MQTT thread — transcription is slow
         threading.Thread(
             target=self._transcribe_and_publish,
-            args=(path, source, req_id), daemon=True).start()
+            args=(path, source, req_id, purpose), daemon=True).start()
 
 
 service_runner(ZmwSpeechToText)

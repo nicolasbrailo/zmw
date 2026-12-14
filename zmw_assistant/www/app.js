@@ -14,7 +14,8 @@ class Assistant extends React.Component {
     this.state = {
       text: '',
       pending: false,
-      // Newest first: {time, request, response}, response being what the request would do
+      // Newest first: {time, source, request, response}, response being what the request would do; source is
+      // www or who asked for a transcription (missing in entries older than it)
       history: null,
     };
     this.onSubmit = this.onSubmit.bind(this);
@@ -67,12 +68,13 @@ class Assistant extends React.Component {
     return (
       <table className="plain-table">
         <thead>
-          <tr><th>Time</th><th>Request</th><th>Would call</th></tr>
+          <tr><th>Time</th><th>From</th><th>Request</th><th>Would call</th></tr>
         </thead>
         <tbody>
           {this.state.history.map((entry, idx) => (
             <tr key={idx}>
               <td className="text-small">{new Date(entry.time * 1000).toLocaleString()}</td>
+              <td className="text-small">{entry.source || ''}</td>
               <td>{entry.request}</td>
               <td>{this.renderAction(entry.response)}</td>
             </tr>
