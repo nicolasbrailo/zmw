@@ -619,7 +619,7 @@ def sonos_pause(names):
             log.info("Group coordinated by %s isn't playing, nothing to pause", coord.ip_address)
 
 def sonos_reset_and_make_group(speakers_cfg, log_fn):
-    """ Receives a map of `speaker_name=>{vol: ##}`. Will look for all speakers with the right name, reset their
+    """ Receives a map of `speaker_name=>{vol: ##}` (vol optional). Will look for all speakers with the right name, reset their
     state, and create a group with all the speakers it can.
     Returns a tuple of (coordinator, all_speakers_found, names_of_missing_speakers) """
 
@@ -641,8 +641,11 @@ def sonos_reset_and_make_group(speakers_cfg, log_fn):
     sonos_reset_state_all(speakers.values(), log_fn)
 
     for spk_name, spk in speakers.items():
+        vol = speakers_cfg[spk_name].get("vol")
+        if vol is None:
+            # Optional: keep the speaker's volume
+            continue
         try:
-            vol = speakers_cfg[spk_name]["vol"]
             spk.volume = vol
             log_fn(f"Set {spk_name} volume to {vol}")
         except soco.exceptions.SoCoException as ex:

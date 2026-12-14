@@ -14,7 +14,7 @@ class Assistant extends React.Component {
     this.state = {
       text: '',
       pending: false,
-      // Newest first: {time, source, request, response}, response being what the request would do; source is
+      // Newest first: {time, source, request, response}, response being what the request called; source is
       // www or who asked for a transcription (missing in entries older than it)
       history: null,
     };
@@ -54,8 +54,10 @@ class Assistant extends React.Component {
     if (res.no_match) {
       return (<span className="text-error">No match: {res.no_match}</span>);
     }
-    const args = Object.keys(res.args).length ? JSON.stringify(res.args) : '';
-    return (<span className="text-ok"><code>{res.mqtt_topic}</code> {args}</span>);
+    // What was published; entries from before requests were executed only have the matched args
+    const payload = res.mqtt_payload || res.args;
+    const shown = Object.keys(payload).length ? JSON.stringify(payload) : '';
+    return (<span className="text-ok"><code>{res.mqtt_topic}</code> {shown}</span>);
   }
 
   renderHistory() {
@@ -68,7 +70,7 @@ class Assistant extends React.Component {
     return (
       <table className="plain-table">
         <thead>
-          <tr><th>Time</th><th>From</th><th>Request</th><th>Would call</th></tr>
+          <tr><th>Time</th><th>From</th><th>Request</th><th>Called</th></tr>
         </thead>
         <tbody>
           {this.state.history.map((entry, idx) => (
@@ -97,7 +99,7 @@ class Assistant extends React.Component {
           />
           <button type="submit" disabled={this.state.pending}>Send</button>
         </form>
-        <p className="text-small">Shows what the request would do, without doing it.</p>
+        <p className="text-small">Runs the request, if it matches a command.</p>
 
         <h2>History</h2>
         {this.renderHistory()}

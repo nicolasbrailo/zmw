@@ -64,7 +64,7 @@ class ZmwAssistant(ZmwMqttServiceMonitor):
         }
 
     def _fastmatch(self):
-        """ The service call a request would make, without making it """
+        """ Run a request typed in the www app """
         text = (FlaskRequest.get_json(silent=True) or {}).get('text', '')
         return self._handle_request(text, 'www')
 
@@ -87,16 +87,21 @@ class ZmwAssistant(ZmwMqttServiceMonitor):
         self._handle_request(text, source if isinstance(source, str) else 'stt')
 
     def _handle_request(self, text, source):
-        """ Match a request and record it in the history; the service call it would make, without making it """
+        """ Match a request, record it in the history, and make the service call it matched. Returns what was
+        called (or why nothing was). Doesn't wait for the service's reply. """
         cmd, result = match(text, self.get_commands())
         if cmd is None:
             log.info("Fast matcher: no match for '%s': %s", text, result)
             response = {'text': text, 'no_match': result}
-        else:
-            log.info("Fast matcher: '%s' -> %s %s", text, cmd, result)
-            response = {'text': text, 'service': cmd.service, 'command': cmd.name, 'args': result,
-                        'mqtt_topic': f"{cmd.topic}/{cmd.name}"}
+            self._history.add(text, response, source)
+            return response
+
+        payload = cmd.mqtt_payload(result)
+        log.info("Fast matcher: '%s' -> %s %s", text, cmd.mqtt_topic, payload)
+        response = {'text': text, 'service': cmd.service, 'command': cmd.name, 'args': result,
+                    'mqtt_topic': cmd.mqtt_topic, 'mqtt_payload': payload}
         self._history.add(text, response, source)
+        self.broadcast(cmd.mqtt_topic, payload)
         return response
 
     def _on_connect(self, client, userdata, flags, ret_code, props):

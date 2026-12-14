@@ -84,6 +84,21 @@ class Command:
     def __str__(self):
         return f"{self.topic}/{self.name}"
 
+    @property
+    def mqtt_topic(self):
+        return f"{self.topic}/{self.name}"
+
+    def mqtt_payload(self, args):
+        """ The message to publish for matched args. A '<name>' param is a placeholder for a key: its value becomes
+        the key, eg sonos' spotify_hijack {'<speaker_name>': 'TVRoom'} is sent as {'TVRoom': {}}. """
+        payload = {}
+        for pname, value in args.items():
+            if pname.startswith('<') and pname.endswith('>'):
+                payload[value] = {}
+            else:
+                payload[pname] = value
+        return payload
+
     def describe(self):
         """ What this command matches on, for debugging """
         return {

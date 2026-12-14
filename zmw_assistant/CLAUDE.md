@@ -9,8 +9,9 @@ Runs CPU-only on `bati.casa` with small Q4_K_M GGUF models via `llama-cpp-python
 The service is being rewritten around a fast, LLM-free matcher (`fastmatcher.py`), with the LLM as a fallback.
 - `zmw_assistant.py` + `services_tracker.py` (new): track every service's description (svc_meta.json plus runtime
   state), refetched when a service comes up or restarts (`started_at` in its meta), and build each service's fast
-  matcher commands from it. `/debug_svcs` and `/debug_cmds` show them; `PUT /fastmatch {"text": ...}` replies with
-  the call a request would make, without making it (the www app is a UI for it). Nothing is executed yet.
+  matcher commands from it. `/debug_svcs` and `/debug_cmds` show them. A request (`PUT /fastmatch {"text": ...}`, the www app's UI for
+  it, or a transcription) is matched, recorded in the history, and published to the matched command's topic, without
+  waiting for the service's reply.
   ZmwSpeechToText `transcription` announcements are requests too, but only those with `transcription_purpose`
   `assistant` (eg what a homeboard heard after its wake word): every transcription is announced to everyone, and
   the rest (wake word checks, SMS voice notes, HTTP uploads) aren't meant for the assistant.
