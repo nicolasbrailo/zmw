@@ -12,7 +12,8 @@
           "device_name_1",
           "device_name_2"
         ]
-      }
+      },
+      "assistant_ignore": true
     },
     "all_stats": {
       "description": "Last stats for all devices",
@@ -20,7 +21,8 @@
       "reply": {
         "description": "Map of device name to stats object",
         "payload": "See `<device_name>/stats`"
-      }
+      },
+      "assistant_ignore": true
     }
   },
   "announcements": {

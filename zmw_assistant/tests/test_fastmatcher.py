@@ -66,6 +66,11 @@ MATCHES = {
     "turn off all the lights": _call(*LIGHTS_OFF),
     "all lights on": _call(*LIGHTS_ON),
     "turn on the wall": _call(*LIGHTS_ON, prefix="BatioficinaWall"),
+    # 'out' means off; STT hears 'off' as 'fall' too
+    "cocina lights out": _call(*LIGHTS_OFF, prefix="Cocina"),
+    "turn the lights out": _call(*LIGHTS_OFF),
+    "cocina lights fall": _call(*LIGHTS_OFF, prefix="Cocina"),
+    "turn the lights fall": _call(*LIGHTS_OFF),
     "turn of the lights in tv room": _call(*LIGHTS_OFF, prefix="TVRoom"),
     "turn the lites on in the kocina": _call(*LIGHTS_ON, prefix="Cocina"),
     "switch on tv room snoopy": _call(*LIGHTS_ON, prefix="TVRoomSnoopy"),
@@ -85,6 +90,7 @@ MATCHES = {
     "turn off the boiler": _call(*HEATING_OFF),
     "can you turn off the boiler": _call(*HEATING_OFF),
     "heating off now": _call(*HEATING_OFF),
+    "heating fall": _call(*HEATING_OFF),
 
     # Music
     "next track": _call(*NEXT_TRACK),
@@ -141,6 +147,12 @@ MATCHES = {
     "scene after dinner": _call(*SCENE, scene="TVRoomAfterDinner"),
     "dinner time scene": _call(*SCENE, scene="KitchenDinnerTime"),
     "playstation mode": _call(*SCENE, scene="TVRoomPlaystation"),
+    # How STT hears 'set scene' and 'scene'. 'sets' must not be taken for shelly's 'stats', which sounds closer
+    "Sets in dinner time.": _call(*SCENE, scene="KitchenDinnerTime"),
+    "sim dinner time": _call(*SCENE, scene="KitchenDinnerTime"),
+    "dinner time sim": _call(*SCENE, scene="KitchenDinnerTime"),
+    "dinner time c": _call(*SCENE, scene="KitchenDinnerTime"),
+    "set seen after dinner": _call(*SCENE, scene="TVRoomAfterDinner"),
     "set scene kitchen dinner time": _call(*SCENE, scene="KitchenDinnerTime"),
     "set scene dinner time": _call(*SCENE, scene="KitchenDinnerTime"),
     "set the scene to dinner time": _call(*SCENE, scene="KitchenDinnerTime"),

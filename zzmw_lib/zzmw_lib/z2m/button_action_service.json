@@ -33,7 +33,11 @@
         "activate",
         "start",
         "scene",
-        "mode"
+        "mode",
+        "sim",
+        "sin",
+        "seen",
+        "c"
       ]
     }
   },

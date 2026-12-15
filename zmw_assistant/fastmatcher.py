@@ -142,6 +142,8 @@ _WORD_MATCH_CUTOFF = 0.8
 _SLOT_MATCH_CUTOFF = 0.85
 # Shorter names must be heard exactly: one wrong letter is too large a part of a short word ('all' vs 'wall')
 _SLOT_MIN_FUZZY_LEN = 5
+# How STT mishears 'off', in requests that don't say 'on' or 'off'. Too far from 'off' for fuzzy matching to catch.
+_MISHEARD_OFF = {'of': 'off', 'fall': 'off'}
 # A request starting with one of these is a question, not a command
 _QUESTION_WORDS = {'is', 'are', 'was', 'were', 'did', 'does', 'do', 'what', 'which', 'how', 'why', 'when', 'where'}
 
@@ -211,9 +213,10 @@ def _find_slot(tokens, cmd, debug):
     return None
 
 
-def _correct(token, vocab, debug):
-    """ A misheard word, as the vocabulary word it most likely is; unchanged if there's no clear candidate """
-    if token in vocab or token in _FILLERS:
+def _correct(token, known, vocab, debug):
+    """ A misheard word, as the vocab word it most likely is. Unchanged if there's no clear candidate, or if it's a
+    known word (some command's, or a filler): it was heard right, even if it sounds like a vocab word. """
+    if token in known or token in _FILLERS:
         return token
     scored = sorted(((_similar(token, w, _WORD_MATCH_CUTOFF), w) for w in vocab), reverse=True)
     if scored and scored[0][0] and (len(scored) == 1 or scored[1][0] < scored[0][0]):
@@ -222,7 +225,7 @@ def _correct(token, vocab, debug):
     return token
 
 
-def _try_command(cmd, tokens, vocab, debug):
+def _try_command(cmd, tokens, known, debug):
     """ (rank, args) if cmd explains every word in tokens, or (None, reason, unexplained words, rank or None).
     The rank of a failed command is set when the request is about it, but some required param is missing: it
     can still make a request ambiguous. """
@@ -233,10 +236,12 @@ def _try_command(cmd, tokens, vocab, debug):
         pname, value, (start, end) = slot
         args[pname.rstrip('?')] = value
         del rest[start:end]
-    rest = [_correct(t, vocab, debug) for t in rest]
-    # STT often hears 'off' as 'of'
-    if 'of' in rest and not {'on', 'off'} & set(rest):
-        rest = ['off' if t == 'of' else t for t in rest]
+    if not {'on', 'off'} & set(rest):
+        rest = [_MISHEARD_OFF.get(t, t) for t in rest]
+    # Correct unknown words only towards this command's words: correcting towards any command's could turn a word
+    # into another service's ('sets' sounds like shelly's 'stats' more than like scene's 'set')
+    vocab = {w for p in cmd.keywords | cmd.svc_keywords for w in p}
+    rest = [_correct(t, known, vocab, debug) for t in rest]
 
     svc_hits = _find_phrases(rest, cmd.svc_keywords)
     cmd_hits = _find_phrases(rest, cmd.keywords)
@@ -258,16 +263,17 @@ def match(text, cmds, debug=None):
     """ (command, args) for text, or (None, reason why nothing matched). debug, if a list, collects how each
     command was tried. """
     debug = [] if debug is None else debug
-    vocab = {w for c in cmds for p in c.keywords | c.svc_keywords for w in p}
     tokens = re.sub(r"[^a-z0-9' ]", ' ', text.lower()).split()
     if not tokens:
         return None, "empty request"
     if tokens[0] in _QUESTION_WORDS:
         return None, "that's a question, not a command"
 
+    # Every word some command has: those were heard right
+    known = {w for c in cmds for p in c.keywords | c.svc_keywords for w in p}
     matched, failed, incomplete = [], [], []
     for cmd in cmds:
-        result = _try_command(cmd, tokens, vocab, debug)
+        result = _try_command(cmd, tokens, known, debug)
         if result[0] is None:
             failed.append(result[1:3])
             if result[3] is not None:
