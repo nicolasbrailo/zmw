@@ -1,0 +1,55 @@
+{
+  "COMMENT_homeboard": "The broker the Portals use: zmw_homeboard's homeboard broker",
+  "homeboard": {
+    "mqtt_ip": "10.0.0.10",
+    "mqtt_port": "4500"
+  },
+  "COMMENT_base": "Every managed device's settings, as AstroDock's MANAGED.md describes them. A section left out stays each device's to set",
+  "base": {
+    "slideshow": {
+      "server_url": "http://10.0.0.10:2222/",
+      "api_key": "IMMICH_API_KEY",
+      "max_pictures": 0,
+      "percent": 0,
+      "slide_seconds": 44,
+      "show_shortcuts": true
+    },
+    "albums": {
+      "include": "",
+      "exclude": "",
+      "from_year": 0,
+      "to_year": 0
+    },
+    "weather": {
+      "enabled": true,
+      "place": "london",
+      "relay_url": "http://10.0.0.10:4198/",
+      "relay_fallback": true
+    },
+    "night": {
+      "enabled": true,
+      "start_hour": 20,
+      "end_hour": 8,
+      "diagnostics": true
+    },
+    "announcements": {
+      "audio": true
+    },
+    "calls": {
+      "enabled": true,
+      "allowed": "",
+      "auto_answer": true,
+      "auto_answer_seconds": 5
+    },
+    "wakeword": {
+      "enabled": true,
+      "verify": true,
+      "threshold": 50,
+      "source": "voice_recognition"
+    }
+  },
+  "COMMENT_devices": "The devices this service manages, by topic prefix without the slash, each with where it differs from base: {\"night\": {\"enabled\": false}} changes one key, {\"night\": null} leaves the section to the device",
+  "devices": {
+    "portaloficina": {}
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "description": "Config management service for Portals running AstroDock",
+  "reads_mqtt_topic": [],
+  "writes_mqtt_topic": [],
+  "commands": {},
+  "announcements": {}
+}
