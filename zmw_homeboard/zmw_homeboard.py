@@ -1,4 +1,3 @@
-import difflib
 import json
 import os
 import pathlib
@@ -22,6 +21,7 @@ from immich_thumbs import ImmichThumbs, as_asset_id, displayed_asset_id
 from announce_overlay import AnnounceOverlay
 from overlay import Overlay
 from qr_overlay import QrOverlay
+from wakeword_check import heard_wakeword
 from weather_overlay import WeatherOverlay
 
 log = build_logger("ZmwHomeboard")
@@ -60,10 +60,6 @@ def can_play_audio(host_info):
 # check accepted it
 _WAKEWORD_KEEP = 100
 
-# What a trigger check needs to hear to accept a wake word: a word close enough to one of these, as difflib rates
-# them (0 to 1), so mishearings like "Sharvis" or "Jervis" pass but "service" or "harvest" don't
-_WAKEWORD_WORDS = ('jarvis',)
-_WAKEWORD_MIN_SIMILARITY = 0.7
 # The device holds the recording back until a trigger check's verdict. ZmwSpeechToText takes well under a second on
 # the 2 s of trigger audio, unless it's busy with something long; with no answer by then the check fails (error
 # stt_timeout): if transcription is that slow, there's no point in recording what's said next
@@ -75,15 +71,6 @@ _WAKEWORD_FILE_RE = re.compile(r'^[A-Za-z0-9_-]+\.wav$')
 # A recording's trigger audio (see _wakeword_trigger_path). It doesn't match _WAKEWORD_FILE_RE, so it's not listed
 # nor transcribed as a recording. These two are all the download route serves.
 _WAKEWORD_TRIGGER_FILE_RE = re.compile(r'^[A-Za-z0-9_-]+\.trigger\.wav$')
-
-
-def heard_wakeword(text):
-    """Whether a transcription of a wake word's trigger audio says it: any word in it, or two next to each other
-    run together (eg "Jar vis"), close enough to one of _WAKEWORD_WORDS."""
-    words = re.findall(r'[a-z]+', text.lower())
-    candidates = words + [a + b for a, b in zip(words, words[1:])]
-    return any(difflib.SequenceMatcher(None, c, w).ratio() >= _WAKEWORD_MIN_SIMILARITY
-               for c in candidates for w in _WAKEWORD_WORDS)
 
 
 def _wakeword_recordings(wakeword_dir):
@@ -673,7 +660,8 @@ class ZmwHomeboard(ZmwMqttService):
             'ts': time.time(),
         }
         if meta.get('kind') == 'trigger':
-            self._settle_wakeword_check(path, heard_wakeword(text), text, 'transcribed')
+            accept, reason = heard_wakeword(text, meta.get('ww_score'))
+            self._settle_wakeword_check(path, accept, text, reason)
             self._update_wakeword_meta(path, transcription=transcription)
             return
         log.info("Wake word recording %s from '%s' says: '%s'", req_id, hb_id, text)

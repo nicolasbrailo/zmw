@@ -144,8 +144,10 @@ its trigger check and in its recording, with the same trigger audio.
 ### Trigger check
 
 The `<name>.wav` of a trigger check is its trigger audio, which is sent to ZmwSpeechToText as below. The wake word is
-accepted if what it understood has a word close enough to "Jarvis" (eg "Hey Jarvis", "Sharvis", "Jervis", or "Jar
-vis"; `heard_wakeword()`), and rejected otherwise, nothing understood included. When it can't be checked, the
+accepted if what it understood has a word (or a few run together) spelled like "Jarvis" (eg "Sharvis", "Jar vis"),
+sounding like "Hey Jarvis" (eg "Hey John Bus"; a looser match passes when the device's `ww_score` is high), or a
+known mishearing of it (eg "HRPs"), and rejected otherwise, nothing understood included (`wakeword_check.py`; the
+verdict's `reason` says what matched). When it can't be checked, the
 verdict is an error instead, with `accept` false: there'd be no point in recording what's said next, as it couldn't
 be transcribed either. The error codes:
 
