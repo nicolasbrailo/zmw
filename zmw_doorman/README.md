@@ -69,7 +69,9 @@ ZmwContactmon logs an error and skips its sensors' chimes for its maximum, so th
 
 `door_presence.py` decides what each door opening is, from the signals within `presence_correlation_window_secs`
 before it:
-- **Faces** at the door (ZmwVisitorDetect): known visitors by name, others as `unknown`.
+- **Faces** at the door (ZmwVisitorDetect): known visitors by name, others as `unknown`. A face counts from when it
+  was last seen: ZmwVisitorDetect's `on_people_still_present` says who is still at the door, so someone who waits
+  outside for minutes is still seen when the door opens.
 - **Phones** joining the network (ZmwUnifiClientmon's `user_home`): user names must match the visitors' names in
   ZmwVisitorDetect, or the same person is welcomed twice.
 - **Doorbell rings.**

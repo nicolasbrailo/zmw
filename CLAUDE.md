@@ -21,6 +21,8 @@ See `README.md` for the list, the architecture and the MQTT topic map. Part of b
   `ZmwMqttService` answers `get_mqtt_description` with it plus the service's `get_runtime_state()`. Service
   READMEs are regenerated from it; everything after `## MQTT` is overwritten. Keep prose above it.
 - Don't run tests or `make rebuild_ui` on the dev machine; edit `www/app.js` only, never the built bundles.
+- After changing a service's js files, rebuild its UI on the runtime host:
+  `ssh bati.casa 'cd ~/src/BatiCasa/zigbee2mqtt2web/zmw_<name> && make rebuild_ui'`.
 - Don't read `config.json` / token caches: they hold live credentials. Use `config.template.json`.
 - New deps go in the service's Pipfile / `rebuild_deps` target; don't probe local packages.
 - UI: embed an app inside another (eg in the dashboard) with `z2mEmbedApp(App, App.buildProps(...))`, never a bare

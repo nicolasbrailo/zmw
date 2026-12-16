@@ -5,7 +5,9 @@ Signals (each forgotten after _SIGNAL_MAX_AGE_SECS):
   user whose phone isn't on the network may still be home (phone off, or not seen since we started: ZmwUnifiClientmon
   only announces changes).
 - Camera (ZmwVisitorDetect, our doorbell camera only): people seen, and faces: known visitors by name, others as
-  'unknown'. Sessions from clips injected for testing are ignored.
+  'unknown'. While their faces are still seen (on_people_still_present, every few seconds), their sighting moves to
+  then: someone waiting at the door for minutes is still seen just before it opens. Sessions from clips injected for
+  testing are ignored.
 - Doorbell rings, and the camera's motion snapshots (for the picture of an arrival).
 
 When the door opens, the signals within presence_correlation_window_secs before it decide at once what happened (the
@@ -131,7 +133,7 @@ class DoorPresence:
 
     def on_visitor_event(self, subtopic, msg):
         """An event from ZmwVisitorDetect, for our camera"""
-        if subtopic not in ('on_person_detected', 'on_face_identified', 'on_face_detected'):
+        if subtopic not in ('on_person_detected', 'on_face_identified', 'on_face_detected', 'on_people_still_present'):
             return
         if msg.get('trigger') == 'injected':
             return
@@ -140,11 +142,16 @@ class DoorPresence:
             now = self._now()
             self._forget_old(now)
             sid = msg.get('session_id')
-            face = None
-            if subtopic != 'on_person_detected':
+            if subtopic == 'on_person_detected':
+                faces = [None]
+            elif subtopic == 'on_people_still_present':
+                faces = [{'who': p['visitor_id'], 'name': p.get('name'), 'img': None} for p in msg.get('known') or []]
+                if msg.get('unknown'):
+                    faces.append({'who': UNKNOWN_PERSON, 'name': None, 'img': None})
+            else:
                 visitor_id = msg.get('visitor_id') if subtopic == 'on_face_identified' else None
-                face = {'who': visitor_id or UNKNOWN_PERSON, 'name': msg.get('name') if visitor_id else None,
-                        'img': msg.get('notify_img_path')}
+                faces = [{'who': visitor_id or UNKNOWN_PERSON, 'name': msg.get('name') if visitor_id else None,
+                          'img': msg.get('notify_img_path')}]
             # When the camera saw it (events about a face may arrive a few seconds after it was seen), and when its
             # session started (t is the seconds into the session)
             seen_t = msg.get('timestamp') or now
@@ -162,16 +169,28 @@ class DoorPresence:
             if sid in self._claimed_sessions:
                 opened, arriving = self._claimed_sessions[sid]
                 # A door opening already used this session: it only welcomes known people coming in, seen late
-                if arriving and opened == self._door_opened_at and self._just_opened(now) \
-                        and face and face['who'] != UNKNOWN_PERSON:
-                    greet = self._greet([face['name'] or face['who']], now)
+                if arriving and opened == self._door_opened_at and self._just_opened(now):
+                    greet = self._greet([f['name'] or f['who'] for f in faces if f and f['who'] != UNKNOWN_PERSON],
+                                        now)
                     if greet:
-                        log.info("%s is back, seen after the door opened", greet[0])
+                        log.info("%s is back, seen after the door opened", ', '.join(greet))
             else:
-                self._sightings.append({'t': seen_t, 'session_id': sid, 'day_night': msg.get('day_night'),
-                                        'face': face})
+                for face in faces:
+                    self._add_sighting(seen_t, sid, msg.get('day_night'), face,
+                                       still_present=subtopic == 'on_people_still_present')
         if greet:
             self._welcome(greet)
+
+    def _add_sighting(self, t, sid, day_night, face, still_present):
+        """Someone seen at t. If still_present, a face already seen in this session moves its sighting to t (keeping its
+        picture): they're still at the door"""
+        if still_present:
+            for s in reversed(self._sightings):
+                if s['session_id'] == sid and s['face'] and s['face']['who'] == face['who']:
+                    s['t'] = max(s['t'], t)
+                    s['day_night'] = day_night
+                    return
+        self._sightings.append({'t': t, 'session_id': sid, 'day_night': day_night, 'face': face})
 
     def on_ring(self):
         with self._lock:
@@ -243,7 +262,12 @@ class DoorPresence:
         else:
             event = LEAVING
 
-        unique_faces = list({s['face']['who']: s['face'] for s in faces}.values())
+        unique_faces = {}
+        for s in faces:
+            # Faces only seen as still present have no picture of their own
+            if s['face']['who'] not in unique_faces or unique_faces[s['face']['who']]['img'] is None:
+                unique_faces[s['face']['who']] = s['face']
+        unique_faces = list(unique_faces.values())
         img = None
         if len(people) > 1:
             snaps = [path for t, path in sorted(self._motion_snaps) if self._in_window(t) and t <= now]
