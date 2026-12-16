@@ -34,5 +34,5 @@
   "chime_skip_secs": 120,
 
   "presence_correlation_window_secs_comment": "Signals (faces, phones joining the network, doorbell rings) within this time before the door opens decide who is coming or going. A phone joining within this time after it opened welcomes its user (late). Required",
-  "presence_correlation_window_secs": 60
+  "presence_correlation_window_secs": 180
 }
