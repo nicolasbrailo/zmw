@@ -8,7 +8,8 @@ Port of run_event in ~/src/visitordetect/visitor_sim.py (the offline reference).
      is reported) or off), ignoring boxes under person_min_height_px -> on_person_detected, once per session
   4. face stage (day only): SCRFD -> tracker -> quality gate -> ArcFace on gated faces -> track decision
      once a track has decide_min_faces gated faces: same person as an earlier track (nothing), known
-     identity (on_face_identified, once per identity per session) or unknown (on_face_detected)
+     identity (on_face_identified, once per identity per session) or unknown (on_face_detected); while their
+     faces are still seen, on_people_still_present says who is still there, at most every presence_every_s
 The session stops when idle, still (day, no motion and nobody at the last person check) or too long.
 
 Events carry a large notification image (visit_images.NotificationImages) when notification_img_dir is set. Each
@@ -39,6 +40,8 @@ MAX_CONSECUTIVE_FRAME_ERRORS = 20
 LOGGED_FRAME_ERRORS = 3
 # Width / height of person and face crops (notifications, UI)
 CROP_ASPECT = 4 / 3
+# Events that say who is at the door: on_people_still_present isn't sent sooner than presence_every_s after any of them
+_PRESENCE_EVENTS = ('on_face_identified', 'on_face_detected', 'on_people_still_present')
 
 
 def _save(img, path, max_h=None):
@@ -142,6 +145,10 @@ class Session:
         self._person_emitted = False
         self._identified = set()
         self._max_persons = 0
+        # People whose faces were seen since the last presence event (identity ids, and whether someone unknown)
+        self._present_known = set()
+        self._present_unknown = False
+        self._presence_sent_t = None
 
     # ------------------------------------------------------------------ control (called from other threads)
 
@@ -159,7 +166,7 @@ class Session:
         return {'session_id': self.id, 'cam_alias': self.cam_alias, 'trigger': self.trigger, 't': round(self.t, 1),
                 'wall_s': round(wall, 1), 'compute_s': round(sum(self.timing.values()), 1), 'frames': self.stats['frames'],
                 'dropped': self._source.dropped if self._source else 0,
-                'events': [e['type'] for e in self.log['events']]}
+                'events': [e['type'] for e in self.log['events'] if e['type'] != 'on_people_still_present']}
 
     # ------------------------------------------------------------------ helpers
 
@@ -176,6 +183,8 @@ class Session:
         ev = {'event': kind, 'cam_alias': self.cam_alias, 'session_id': self.id, 'trigger': self.trigger,
               'timestamp': self.start_ts + t, 't': round(t, 2), 'day_night': self._mode(night), **payload}
         self.log['events'].append({'type': kind, **ev})
+        if kind in _PRESENCE_EVENTS:
+            self._presence_sent_t = t
         log.info("%s %s t=%.1f %s", self.id, kind, t,
                  {k: v for k, v in payload.items() if not k.endswith('path') and k != 'face_crop_paths'})
         self._emit_cb(kind, ev)
@@ -424,6 +433,7 @@ class Session:
                 self._emit('on_person_detected', t, night, via='face', conf=None, person_count=1,
                            crop_path=self._abs(ctx), notify_img_path=self._notification_img('person', tr.large[2]))
             self._decide(tr, t, night)
+        self._note_presence(t, night)
         return next_id
 
     def _log_face(self, entry):
@@ -475,6 +485,38 @@ class Session:
             faces['notify_img_path'] = self._notification_img(f"t{tr.id}", tr.large[2])
             self._emit('on_face_detected', t, night, closest=self._store.visitor_key(iid) if iid else None,
                        closest_sim=round(s, 3) if iid else None, **faces)
+
+    # ------------------------------------------------------------------ people still present
+
+    def _reported_as(self, tr):
+        """The decision a track's person was reported with: ('identified', identity id, sim) or ('unknown', ...), or
+        None if they weren't (undecided, or the same person as a track that wasn't)"""
+        dec = tr.decision
+        if dec and dec[0] == 'same_as':
+            owner = next((o for o in self.tracks if o.id == dec[1]), None)
+            dec = owner.decision if owner is not None else None
+        return dec if dec and dec[0] != 'same_as' else None
+
+    def _note_presence(self, t, night):
+        """Faces were seen at t (gated or not: a face the tracker follows is still its person). Says which reported
+        people are still there with on_people_still_present, at most every presence_every_s: who was seen since
+        the last one. Without a picture: the first event about each person already had one."""
+        for tr in self.tracks:
+            dec = self._reported_as(tr) if tr.last_t == t else None
+            if dec is None:
+                continue
+            if dec[0] == 'identified':
+                self._present_known.add(dec[1])
+            else:
+                self._present_unknown = True
+        if not self._present_known and not self._present_unknown:
+            return
+        if self._presence_sent_t is not None and t - self._presence_sent_t < self._cfg['presence_every_s']:
+            return
+        known = [{'visitor_id': self._store.visitor_key(iid), 'name': self._store.display_name(iid)}
+                 for iid in sorted(self._present_known)]
+        self._emit('on_people_still_present', t, night, known=known, unknown=self._present_unknown)
+        self._present_known, self._present_unknown = set(), False
 
     # ------------------------------------------------------------------ end of session
 
@@ -582,7 +624,9 @@ class Session:
             'person_crop': self.log['person_crop'],
             'max_persons': self._max_persons, 'tracks': len(self.tracks),
             'gated_faces': self.stats['gated_faces'],
-            'events': [{'type': e['type'], 't': e['t'], 'name': e.get('name')} for e in self.log['events']],
+            # Presence updates only show in the decision log's timeline: they'd drown the other events
+            'events': [{'type': e['type'], 't': e['t'], 'name': e.get('name')} for e in self.log['events']
+                       if e['type'] != 'on_people_still_present'],
         }
         self._store.end_session(self.id, end_ts, summary)
         return summary

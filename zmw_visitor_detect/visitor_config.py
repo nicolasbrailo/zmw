@@ -53,6 +53,9 @@ DEFAULTS = {
     "decide_min_faces": 2,
     "id_thr": 0.35,
     "same_person_thr": 0.45,
+    # While reported people's faces are still seen, say who is still there at most this often
+    # (on_people_still_present), so ZmwDoorman knows they're still at the door when it opens
+    "presence_every_s": 10,
     "gallery_add_thr": 0.45,
     "gallery_cap": 20,
     # Discovery of frequent visitors

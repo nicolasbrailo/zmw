@@ -5,6 +5,7 @@ const VD_EVENT_LABELS = {
   on_person_detected: 'Person',
   on_face_detected: 'Unknown face',
   on_face_identified: 'Identified',
+  on_people_still_present: 'Still there',
   on_new_frequent_visitor: 'New visitor',
 };
 
@@ -12,6 +13,7 @@ const VD_EVENT_COLORS = {
   on_person_detected: '#1c7ed6',
   on_face_detected: '#868e96',
   on_face_identified: '#2f9e44',
+  on_people_still_present: '#8ce99a',
   on_new_frequent_visitor: '#f59f00',
 };
 

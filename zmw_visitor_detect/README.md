@@ -21,7 +21,9 @@ Per frame (4 fps, newest frame wins), cheapest checks first:
    open); `"off"` never runs it (people are then only reported through their faces, so never at night).
 4. Face stage (day): SCRFD on the full frame -> face tracker -> quality gate (confidence, size, frontal) ->
    ArcFace on faces that pass the gate. Once a track has 2 good faces it is decided: same person as earlier
-   in the session (nothing), a known visitor (`on_face_identified`) or unknown (`on_face_detected`).
+   in the session (nothing), a known visitor (`on_face_identified`) or unknown (`on_face_detected`). While
+   their faces are still seen, `on_people_still_present` says who is still there (no pictures), at most every
+   `presence_every_s` (10 s): ZmwDoorman uses it to tell who opens the door after waiting outside.
 
 After a session, unknown faces are clustered; a face seen in 3 visits on 2 different days becomes "Visitor N"
 (`on_new_frequent_visitor`). Name visitors in the UI (Visitors tab, Rename); names are kept in the identity
@@ -148,6 +150,22 @@ A known visitor's face. Once per visitor per session
 | `face_crop_path` | Aligned 112px face |
 | `context_crop_path` | Crop around the face |
 | `notify_img_path` | Large crop around the face in notification_img_dir, or null |
+
+#### `on_people_still_present`
+
+Faces of people already reported in this session (on_face_identified or on_face_detected) are still seen: who was seen since the last of those events. At most every presence_every_s (10 s), day only (faces), no pictures
+
+| Field | Description |
+|-------|-------------|
+| `event` | on_people_still_present |
+| `cam_alias` | Camera |
+| `session_id` | Session id |
+| `trigger` | motion, ring or injected |
+| `timestamp` | float epoch |
+| `t` | Seconds into the session |
+| `day_night` | day |
+| `known` | [{'visitor_id': 'Stable id, eg visitor_3', 'name': 'Display name'}] |
+| `unknown` | True if someone reported as unknown was seen too |
 
 #### `on_new_frequent_visitor`
 

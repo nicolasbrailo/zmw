@@ -1,5 +1,5 @@
 {
-  "description": "Visitor detection: people at the doorbell, face identification, discovery of frequent visitors. One event per person per camera session.",
+  "description": "Visitor detection: people at the doorbell, face identification, discovery of frequent visitors. One event per person per camera session, plus rate-limited updates while they are still seen.",
   "reads_mqtt_topic": [
     "zmw_reolink_cams"
   ],
@@ -82,6 +82,20 @@
         "face_crop_path": "Aligned 112px face",
         "context_crop_path": "Crop around the face",
         "notify_img_path": "Large crop around the face in notification_img_dir, or null"
+      }
+    },
+    "on_people_still_present": {
+      "description": "Faces of people already reported in this session (on_face_identified or on_face_detected) are still seen: who was seen since the last of those events. At most every presence_every_s (10 s), day only (faces), no pictures",
+      "payload": {
+        "event": "on_people_still_present",
+        "cam_alias": "Camera",
+        "session_id": "Session id",
+        "trigger": "motion, ring or injected",
+        "timestamp": "float epoch",
+        "t": "Seconds into the session",
+        "day_night": "day",
+        "known": [{"visitor_id": "Stable id, eg visitor_3", "name": "Display name"}],
+        "unknown": "True if someone reported as unknown was seen too"
       }
     },
     "on_new_frequent_visitor": {

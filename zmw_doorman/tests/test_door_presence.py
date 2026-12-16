@@ -25,6 +25,11 @@ def unknown_face(t, sid='s1', img='/shared/unknown.jpg'):
     return {**person(t, sid), 'closest': None, 'notify_img_path': img}
 
 
+def still_present(t, known=(('visitor_3', 'Alice'),), unknown=False, sid='s1', into_session=0):
+    return {**person(t, sid, into_session=into_session),
+            'known': [{'visitor_id': vid, 'name': name} for vid, name in known], 'unknown': unknown}
+
+
 class TestDoorPresence:
     def setup_method(self):
         self.clock = FakeClock()
@@ -132,6 +137,59 @@ class TestDoorPresence:
         self.seen('on_face_identified', known_face(995.0))
         self.seen('on_face_detected', unknown_face(996.0))
         assert self.open_door()['img'] == '/shared/alice.jpg'
+
+    # Faces still seen (on_people_still_present)
+
+    def test_face_still_seen_waiting_at_the_door_is_arriving(self):
+        """Seen 110 seconds before the door opened, still seen 5 seconds before it: arriving, with the first picture"""
+        self.seen('on_face_identified', known_face(890.0))
+        self.seen('on_people_still_present', still_present(995.0, into_session=105))
+        decision = self.open_door()
+        assert decision['event'] == ARRIVING
+        assert decision['people'] == ['Alice'] and decision['welcome'] == ['Alice']
+        assert decision['img'] == '/shared/alice.jpg'
+        # One sighting per face, from when it was last seen
+        assert decision['evidence']['faces'] == [{'who': 'visitor_3', 'name': 'Alice', 'secs_before': 5,
+                                                  'session_id': 's1'}]
+        assert decision['evidence']['person']['secs_before'] == 5
+
+    def test_unknown_face_still_seen_is_arriving(self):
+        self.seen('on_face_detected', unknown_face(890.0))
+        self.seen('on_people_still_present', still_present(995.0, known=(), unknown=True, into_session=105))
+        decision = self.open_door()
+        assert decision['event'] == ARRIVING
+        assert decision['people'] == [UNKNOWN_PERSON] and decision['img'] == '/shared/unknown.jpg'
+
+    def test_face_only_seen_as_still_present_counts_without_picture(self):
+        """Its first sighting was forgotten (or missed)"""
+        self.seen('on_people_still_present', still_present(995.0, into_session=300))
+        decision = self.open_door()
+        assert decision['event'] == ARRIVING and decision['welcome'] == ['Alice']
+        assert decision['img'] is None
+
+    def test_still_present_of_a_session_used_by_a_door_opening_doesnt_explain_the_next(self):
+        """Alice came in; her session goes on for a while, and someone leaves"""
+        self.seen('on_face_identified', known_face(995.0))
+        assert self.open_door()['event'] == ARRIVING
+        self.clock.t += 20
+        self.seen('on_people_still_present', still_present(1015.0, into_session=25))
+        self.clock.t += 20
+        assert self.open_door()['event'] == LEAVING
+
+    def test_still_present_after_the_door_opened_doesnt_welcome_again(self):
+        self.seen('on_face_identified', known_face(995.0))
+        assert self.open_door()['welcome'] == ['Alice']
+        self.clock.t += 5
+        self.seen('on_people_still_present', still_present(1004.0, into_session=14))
+        assert self.welcomed == []
+
+    def test_still_present_of_someone_walking_out_is_ignored(self):
+        self.open_door()
+        self.clock.t += 5
+        self.seen('on_people_still_present', still_present(1005.0, into_session=1))
+        assert self.welcomed == []
+        self.clock.t += 20
+        assert self.open_door()['event'] == LEAVING
 
     # Answering the door
 
