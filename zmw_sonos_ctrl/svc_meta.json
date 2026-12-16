@@ -97,7 +97,7 @@
       }
     },
     "stop_all": {
-      "description": "Stop playback, destroy groups",
+      "description": "Stop playback on every playing speaker",
       "params": {},
       "transcription_keywords": [
         "stop",

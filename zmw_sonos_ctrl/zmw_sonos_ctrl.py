@@ -177,11 +177,12 @@ class ZmwSonosCtrl(ZmwMqttService):
         return {}
 
     def _stop_all(self):
-        log.info("Stop-all request: will stop Spotify and reset Sonos states")
+        log.info("Stop-all request: will stop Spotify and all playing Sonos groups")
         self.message_svc("ZmwSpotify", "stop", {})
-        # We could also send the stop command to all speakers, but for safety let's limit this to known coordinators
-        return self._on_coordinator(
-            'stop playback', lambda coord: sonos_reset_state_all(coord.group.members, lambda msg: log.info(msg)))
+        # Ask the network what's playing instead of trusting _last_active_coord: that's only known if this process
+        # started the playback, so it's lost on restart and never set for music started from the Sonos app.
+        sonos_stop_all()
+        return {}
 
     def _set_volume(self):
         # This sets the volume of all requested speakers, even if they are not part of the coordinator

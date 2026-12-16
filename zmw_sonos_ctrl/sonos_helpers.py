@@ -566,6 +566,28 @@ def _sonos_pause_if_playing(coord):
     coord.pause()
     return True
 
+def _sonos_stop_if_playing(coord):
+    """Stopping a speaker that isn't playing throws (UPnP error 701), so check its state first."""
+    if coord.get_current_transport_info().get('current_transport_state') != 'PLAYING':
+        return False
+    coord.stop()
+    return True
+
+def sonos_stop_all():
+    """Stop every group that is playing, keeping groups and queues as they are. Never throws.
+
+    Only a group coordinator can stop, and a standalone speaker is its own coordinator, so this stops each
+    coordinator once. Satellites of a home theater set (sub, surrounds) follow their soundbar.
+    """
+    coords = query_speakers_parallel(_discover_speakers(), _get_coordinator, 'get group coordinator')
+    unique_coords = {coord.ip_address: coord for _, coord in coords}
+    stopped = query_speakers_parallel(list(unique_coords.values()), _sonos_stop_if_playing, 'stop playback')
+    for coord, was_playing in stopped:
+        if was_playing:
+            log.info("Stopped group coordinated by %s", coord.ip_address)
+    if not any(was_playing for _, was_playing in stopped):
+        log.info("Stop-all: no Sonos group is playing")
+
 def sonos_toggle_play(name):
     """Pause the group the named speaker is in if it's playing, resume it if it's paused. Never throws.
 
@@ -648,7 +670,7 @@ def sonos_reset_and_make_group(speakers_cfg, log_fn):
         try:
             spk.volume = vol
             log_fn(f"Set {spk_name} volume to {vol}")
-        except soco.exceptions.SoCoException as ex:
+        except (requests.exceptions.RequestException, soco.exceptions.SoCoException) as ex:
             log_fn(f"Failed to set {spk_name} volume: {str(ex)}")
             log.warning("Failed to set %s volume", spk_name, exc_info=True)
 
