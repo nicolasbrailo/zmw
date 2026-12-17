@@ -158,8 +158,6 @@ class ZmwSpeechToText(ZmwMqttService):
         self.publish_own_svc_message("transcription_failed", result)
 
     def on_service_received_message(self, subtopic, payload):
-        if subtopic.endswith('_reply'):
-            return
         match subtopic:
             case "transcribe":
                 self._on_mqtt_transcribe(payload)

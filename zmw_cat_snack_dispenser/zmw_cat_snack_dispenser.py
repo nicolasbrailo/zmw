@@ -84,9 +84,6 @@ class ZmwCatSnackDispenser(ZmwMqttService):
                          "register_command", {'cmd': 'dispensecatsnacks', 'descr': 'Feed the cat'})
 
     def on_service_received_message(self, subtopic, payload):
-        if subtopic.endswith('_reply'):
-            return
-
         match subtopic:
             case "feed_now":
                 source = payload.get('source', 'MQTT') if isinstance(payload, dict) else 'MQTT'

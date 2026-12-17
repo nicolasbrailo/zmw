@@ -223,8 +223,6 @@ class ZmwSonosCtrl(ZmwMqttService):
         return {**state, "speaker_names": sorted(s['speaker_info']['zone_name'] for s in state.get('speakers', []))}
 
     def on_service_received_message(self, subtopic, msg):
-        if subtopic.endswith('_reply'):
-            return
         # MQTT messages for this service are processed in a background thread, so that we can free up the mqtt thread
         # and reply to other mqtt messages/send other mqtt messages from this service
         threading.Thread(

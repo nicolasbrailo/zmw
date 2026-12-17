@@ -129,7 +129,7 @@ class ZmwSms(ZmwMqttService):
         self.publish_own_svc_message(subtopic, {**payload, 'msg_id': msg_id})
 
     def on_service_received_message(self, subtopic, payload):
-        if subtopic.startswith('on_command/') or subtopic == 'on_voice' or subtopic.endswith('_reply'):
+        if subtopic.startswith('on_command/') or subtopic == 'on_voice':
             # Self-echo of what we relay
             return
         if subtopic in ("register_command", "send_photo", "send_text") and not isinstance(payload, dict):

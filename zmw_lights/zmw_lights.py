@@ -179,9 +179,6 @@ class ZmwLights(ZmwMqttService):
         }
 
     def on_service_received_message(self, subtopic, payload):
-        if subtopic.endswith('_reply'):
-            return
-
         match subtopic:
             case "get_lights":
                 self.publish_own_svc_message("get_lights_reply",

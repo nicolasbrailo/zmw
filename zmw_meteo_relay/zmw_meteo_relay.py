@@ -145,8 +145,6 @@ class ZmwMeteoRelay(ZmwMqttService):
         })
 
     def on_service_received_message(self, subtopic, payload):
-        if subtopic.endswith('_reply'):
-            return
         match subtopic:
             case "get_weather":
                 # Off the MQTT thread: a new location means a blocking fetch

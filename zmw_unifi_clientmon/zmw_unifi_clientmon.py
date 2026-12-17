@@ -175,9 +175,6 @@ class ZmwUnifiClientmon(ZmwMqttService):
                     self._on_trust_cmd(msg)
 
     def on_service_received_message(self, subtopic, payload):
-        if subtopic.endswith('_reply'):
-            return
-
         match subtopic:
             case "ls":
                 self.publish_own_svc_message("ls_reply",

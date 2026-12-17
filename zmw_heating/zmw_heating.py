@@ -77,9 +77,6 @@ class ZmwHeating(ZmwMqttService):
         return []
 
     def on_service_received_message(self, subtopic, payload):
-        if subtopic.endswith('_reply'):
-            return
-
         match subtopic:
             case "get_runtime_state":
                 self.publish_own_svc_message("get_runtime_state_reply",

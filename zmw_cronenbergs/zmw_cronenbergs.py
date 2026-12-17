@@ -205,9 +205,6 @@ class ZmwCronenbergs(ZmwMqttService):
         pass
 
     def on_service_received_message(self, subtopic, payload):
-        if subtopic.endswith('_reply'):
-            return
-
         match subtopic:
             case "get_stats":
                 stats = json.loads(self._get_stats())

@@ -49,8 +49,6 @@ class ZmwTextToSpeech(ZmwMqttService):
         www.serve_url('/tts_download/<filename>', self._on_http_download)
 
     def on_service_received_message(self, subtopic, payload):
-        if subtopic.endswith('_reply'):
-            return
         match subtopic:
             case "tts":
                 self._on_mqtt_synthesize(payload)

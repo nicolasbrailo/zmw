@@ -221,9 +221,7 @@ class ZmwReolinkCams(ZmwMqttService):
 
     def on_service_received_message(self, subtopic, payload):
         """Handle MQTT messages for snapshot and recording commands."""
-        # Ignore self-echo from our own announcements and reply topics
-        if subtopic.endswith('_reply'):
-            return
+        # Ignore self-echo from our own announcements
         if subtopic.startswith('on_'):
             return
 

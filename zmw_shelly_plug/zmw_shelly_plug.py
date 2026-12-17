@@ -55,9 +55,6 @@ class ZmwShellyPlug(ZmwMqttService):
 
     def on_service_received_message(self, subtopic, _payload):
         """Handle incoming service messages."""
-        if subtopic.endswith('_reply'):
-            return
-
         match subtopic:
             case "ls_devs":
                 self.publish_own_svc_message("ls_devs_reply",

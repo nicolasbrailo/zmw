@@ -963,8 +963,6 @@ class ZmwHomeboard(ZmwMqttService):
             super().stop()
 
     def on_service_received_message(self, subtopic, payload):
-        if subtopic.endswith('_reply'):
-            return
         # Self-echo of the homeboard state we republish, on '<hb_id>/<part>';
         # commands are never nested
         if '/' in subtopic:

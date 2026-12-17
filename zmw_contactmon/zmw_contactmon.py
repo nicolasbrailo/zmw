@@ -60,8 +60,6 @@ class ZmwContactmon(ZmwMqttService):
 
     def on_service_received_message(self, subtopic, msg):
         """ MQTT callback """
-        if subtopic.endswith('_reply'):
-            return
         match subtopic:
             case "skip_chimes":
                 try:

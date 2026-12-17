@@ -69,9 +69,7 @@ class ZmwDoorman(ZmwMqttService):
         www.serve_url('/enable_chimes', self._door_chimes.enable, methods=['PUT'])
 
     def on_service_received_message(self, subtopic, payload):
-        # Ignore self-echo on reply topics and own announcements
-        if subtopic.endswith('_reply'):
-            return
+        # Ignore self-echo of own announcements
         if subtopic.startswith('on_'):
             return
 

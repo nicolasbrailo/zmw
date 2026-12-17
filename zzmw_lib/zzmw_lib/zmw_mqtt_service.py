@@ -230,6 +230,9 @@ class ZmwMqttService(ZmwMqttBase):
         return [dep for dep in self._svc_deps if not dep in self._known_services]
 
     def _on_own_svc_message(self, subtopic, payload):
+        # Replies we publish on our own topic echo back to us; they're never commands
+        if subtopic.endswith('_reply'):
+            return
         if self._svc_meta is not None and subtopic == 'get_mqtt_description':
             self.publish_own_svc_message('get_mqtt_description_reply', self.get_mqtt_description())
             return
@@ -254,7 +257,8 @@ class ZmwMqttService(ZmwMqttBase):
 
     @abstractmethod
     def on_service_received_message(self, subtopic, payload):
-        """ User must implement. This service received a message """
+        """ User must implement. This service received a message. Echoes of our own *_reply messages are
+        already filtered out. """
         pass
 
     def on_dep_published_message(self, svc_name, subtopic, payload):

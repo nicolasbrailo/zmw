@@ -405,9 +405,6 @@ class ZmwSpotify(ZmwMqttService):
 
     def on_service_received_message(self, subtopic, payload):
         """Handle incoming MQTT messages."""
-        if subtopic.endswith('_reply'):
-            return
-
         match subtopic:
             case "stop":
                 log.info("Received stop command")
