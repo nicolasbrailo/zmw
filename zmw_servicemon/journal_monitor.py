@@ -1,5 +1,6 @@
 """Systemd journal monitoring for service errors."""
 import os
+import re
 import signal
 import subprocess
 import threading
@@ -17,11 +18,46 @@ def _systemd_svc_exists(service_name):
                             capture_output=True, text=True, check=False)
     return service_name in result.stdout
 
+# journald stores every stdout/stderr line as INFO, unless it starts with a <N> prefix: docker compose stacks and
+# programs that only log to a terminal never add one, so their errors look like INFO. For the units configured in
+# recover_log_level, guess the level from explicit markers in the text (a log level field or token, not just any
+# mention of "error"). Services we control should log with real levels instead (eg zzmw_lib's JournalHandler)
+_COMPOSE_PREFIX = re.compile(r'^[\w.-]+\s+\|\s')  # "container_name   | " added by docker compose
+_LEVEL = r'(?P<lvl>crit(?:ical)?|fatal|panic|err(?:or)?|warn(?:ing)?|wrn|ftl|crt)'
+_TEXT_LEVEL_PATTERNS = [
+    # Timestamp, then the level: python logging, Go log/slog, serilog ([12:00:00.000] [WRN]), winston ([...] error:)
+    re.compile(r'^\[?\d[\d\-/:.,T +Z]*\]?\s+\[?' + _LEVEL + r'\]?(?:[:\s]|$)', re.I),
+    # An uppercase level and a colon: pihole/FTL (... [54/T70] WARNING: ...), python's default format (ERROR:root:)
+    re.compile(r'(?:^|\s)(?P<lvl>CRITICAL|FATAL|ERROR|WARNING):'),
+    # Node/JS uncaught errors
+    re.compile(r'^(?P<lvl>Error|Fatal|Warning): '),
+    # Structured logs: JSON (caddy, zap, ...), logfmt, MongoDB's "s" severity field (I, W, E, F)
+    re.compile(r'"(?:level|severity|lvl)"\s*:\s*"' + _LEVEL + '"', re.I),
+    re.compile(r'\blevel=' + _LEVEL + r'\b', re.I),
+    re.compile(r'"s"\s*:\s*"(?P<lvl>[WEF])"'),
+]
+# By the level's first letter: (c)rit, (f)atal, (p)anic, (e)rror, (w)arn
+_LEVEL_PRIORITY = {'c': 2, 'f': 2, 'p': 2, 'e': 3, 'w': 4}
+
+def effective_priority(entry):
+    """Syslog priority of a journal entry: its PRIORITY, or for stdout/stderr lines left at the default INFO, the
+    level written in the text, if any"""
+    priority = entry.get('PRIORITY', 5)
+    message = entry.get('MESSAGE')
+    if priority != journal.LOG_INFO or entry.get('_TRANSPORT') != 'stdout' or not isinstance(message, str):
+        return priority
+    message = _COMPOSE_PREFIX.sub('', message, count=1)
+    for pattern in _TEXT_LEVEL_PATTERNS:
+        match = pattern.search(message)
+        if match:
+            return _LEVEL_PRIORITY.get(match.group('lvl')[0].lower(), priority)
+    return priority
+
 class JournalMonitor:
     """Monitors systemd journal for warnings and errors from specified services"""
 
     def __init__(self, max_errors, on_error_logged, own_service_name,
-                 rate_limit_window_mins=5):
+                 rate_limit_window_mins=5, recover_log_level=()):
         """
         Initialize the journal monitor.
 
@@ -31,6 +67,8 @@ class JournalMonitor:
             own_service_name: Name of this service to exclude from monitoring (prevents error loops).
             rate_limit_window_mins: If oldest error in FIFO is younger than this, enter rate limiting for
                                     rate_limit_window_mins.
+            recover_log_level: Services whose INFO stdout/stderr lines get their level from the text (see
+                               effective_priority), for services that can't tell journald their log levels.
         """
         self._recent_errors = []
         self._recent_errors_lock = threading.RLock()  # Protects _recent_errors from concurrent access
@@ -41,6 +79,7 @@ class JournalMonitor:
         self._journal_restart_timer = None  # Timer for delayed restart
         self._on_error_log_callback = on_error_logged
         self._own_service_name = own_service_name
+        self._recover_log_level = {svc.removesuffix('.service') for svc in recover_log_level}
 
         # Rate limiting
         self._rate_limit_window_mins = rate_limit_window_mins
@@ -157,7 +196,8 @@ class JournalMonitor:
             try:
                 j = journal.Reader()
                 j.this_boot()
-                j.log_level(journal.LOG_WARNING)  # WARNING and above (WARNING, ERR, CRIT, ALERT, EMERG)
+                # No log_level() filter: INFO lines of recover_log_level services may really be errors (see
+                # effective_priority), so _handle_log filters
             except (OSError, RuntimeError):
                 log.error(
                     "Failed to initialize journal reader. Check permissions and systemd-journal installation.",
@@ -187,8 +227,16 @@ class JournalMonitor:
             log.critical("Journal monitoring thread crashed, won't restart", exc_info=True)
 
     def _handle_log(self, entry):
-        """Process a warning or error log entry from the journal"""
+        """Process a log entry from the journal, keeping warnings and errors"""
         if self._rate_limiting_active:
+            return
+
+        service = entry.get('_SYSTEMD_UNIT', 'unknown').replace('.service', '')
+        if service in self._recover_log_level:
+            priority = effective_priority(entry)
+        else:
+            priority = entry.get('PRIORITY', 5)
+        if priority > journal.LOG_WARNING:
             return
 
         # Extract timestamp from journal entry (falls back to current time if not available)
@@ -199,11 +247,9 @@ class JournalMonitor:
         else:
             timestamp = datetime.now().isoformat()
 
-        priority = entry.get('PRIORITY', 5)
-
         error_event = {
-            'service': entry.get('_SYSTEMD_UNIT', 'unknown').replace('.service', ''),
-            'priority': entry.get('PRIORITY'),
+            'service': service,
+            'priority': priority,
             'priority_name': ['EMERG', 'ALERT', 'CRIT', 'ERR', 'WARNING'][min(priority, 4)],
             'message': entry.get('MESSAGE', ''),
             'timestamp': timestamp,

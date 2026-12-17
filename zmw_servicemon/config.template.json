@@ -5,6 +5,9 @@
   "COMMENT": "Errors from these services are still shown in the error log, but not sent over SMS",
   "telegram_ignore_services": [],
 
+  "COMMENT": "journald stores stdout/stderr lines as INFO: for these services (eg docker compose stacks), read the level from the text instead",
+  "recover_log_level": [],
+
   "COMMENT": "Better give this service a fixed port, it's useful to know where to find it",
   "http_port": 4200,
 

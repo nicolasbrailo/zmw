@@ -29,7 +29,8 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
             max_errors=cfg['error_history_len'],
             rate_limit_window_mins=cfg['rate_limit_window_mins'],
             on_error_logged=self._on_service_logged_err,
-            own_service_name="zmw_servicemon"
+            own_service_name="zmw_servicemon",
+            recover_log_level=cfg.get('recover_log_level', []),
         )
 
         # Store list of systemd services to monitor from config
