@@ -65,7 +65,7 @@ Read values for one specific sensor by name
 
 | Param | Description |
 |-------|-------------|
-| `name` | Sensor (eg 'Living_Room', 'Weather') (one of: `runtime.sensor_names`) |
+| `name` | Sensor (eg 'Living_Room', 'Weather') (one of: `runtime_state.sensor_names`) |
 
 Reply on `get_sensor_values_reply`: Dict of metric name to current value
 
@@ -79,7 +79,7 @@ Read a metric (temperature, humidity) across all online sensors
 
 | Param | Description |
 |-------|-------------|
-| `metric` | Metric (eg 'temperature', 'humidity'...) (one of: `runtime.metrics`) |
+| `metric` | Metric (eg 'temperature', 'humidity'...) (one of: `runtime_state.metrics`) |
 
 Reply on `get_all_sensor_values_reply`: Dict of sensor name to metric value
 
@@ -113,7 +113,7 @@ List sensors measuring this metric
 
 | Param | Description |
 |-------|-------------|
-| `metric` | Metric name (one of: `runtime.metrics`) |
+| `metric` | Metric name (one of: `runtime_state.metrics`) |
 
 Reply on `get_sensors_measuring_reply`: List of sensor name strings
 

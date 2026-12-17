@@ -114,9 +114,12 @@ Current state of all robots
 
 _No parameters._
 
-Reply on `get_runtime_state_reply`: Map of robot alias to state
+Reply on `get_runtime_state_reply`: State of all robots
 
-See `<alias>/state`
+| Field | Description |
+|-------|-------------|
+| `robots` | Map of robot alias to state (see `<alias>/state`) |
+| `robot_aliases` | Robot aliases |
 
 #### `get_history`
 
@@ -136,7 +139,7 @@ Start cleaning (or resume, if paused)
 
 | Param | Description |
 |-------|-------------|
-| `alias` | Robot alias, as in config |
+| `alias?` | Robot alias, as in config. Optional if there's only one robot (one of: `runtime_state.robot_aliases`) |
 
 Reply on `start_reply`: start sent to robot (or failed to)
 
@@ -151,7 +154,7 @@ Pause cleaning
 
 | Param | Description |
 |-------|-------------|
-| `alias` | Robot alias, as in config |
+| `alias?` | Robot alias, as in config. Optional if there's only one robot (one of: `runtime_state.robot_aliases`) |
 
 Reply on `pause_reply`: pause sent to robot (or failed to)
 
@@ -166,7 +169,7 @@ Stop cleaning, and stay where it is
 
 | Param | Description |
 |-------|-------------|
-| `alias` | Robot alias, as in config |
+| `alias?` | Robot alias, as in config. Optional if there's only one robot (one of: `runtime_state.robot_aliases`) |
 
 Reply on `stop_reply`: stop sent to robot (or failed to)
 
@@ -181,7 +184,7 @@ Stop cleaning, and go back to the dock
 
 | Param | Description |
 |-------|-------------|
-| `alias` | Robot alias, as in config |
+| `alias?` | Robot alias, as in config. Optional if there's only one robot (one of: `runtime_state.robot_aliases`) |
 
 Reply on `dock_reply`: dock sent to robot (or failed to)
 
@@ -196,7 +199,7 @@ Play the locate chime, without moving
 
 | Param | Description |
 |-------|-------------|
-| `alias` | Robot alias, as in config |
+| `alias?` | Robot alias, as in config. Optional if there's only one robot (one of: `runtime_state.robot_aliases`) |
 
 Reply on `find_reply`: find sent to robot (or failed to)
 

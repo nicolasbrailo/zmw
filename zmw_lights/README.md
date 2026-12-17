@@ -64,7 +64,7 @@ Turn on, at 80% brightness, all lights whose name starts with prefix (a group, e
 
 | Param | Description |
 |-------|-------------|
-| `prefix?` | Group or light name prefix (eg 'TVRoom') (one of: `runtime.light_prefixes`) |
+| `prefix?` | Group or light name prefix (eg 'TVRoom') (one of: `runtime_state.light_prefixes`) |
 
 Reply on `all_lights_on_reply`: all_lights_on completed
 
@@ -78,7 +78,7 @@ Turn off all lights whose name starts with prefix (a group, eg a room, or a sing
 
 | Param | Description |
 |-------|-------------|
-| `prefix?` | Group or light name prefix (eg 'TVRoom') (one of: `runtime.light_prefixes`) |
+| `prefix?` | Group or light name prefix (eg 'TVRoom') (one of: `runtime_state.light_prefixes`) |
 
 Reply on `all_lights_off_reply`: all_lights_off completed
 

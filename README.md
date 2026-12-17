@@ -87,6 +87,7 @@ theirs.
 
 ```mermaid
 flowchart LR
+    zmw_astrodock_config["ZmwAstrodockConfig<br/><i>no public interface</i>"]
     zmw_cat_snack_dispenser["ZmwCatSnackDispenser<br/><code>zmw_cat_snack_dispenser</code>"]
     zmw_contactmon["ZmwContactmon<br/><code>zmw_contactmon</code>"]
     zmw_cronenbergs["ZmwCronenbergs<br/><i>no public interface</i>"]
@@ -105,6 +106,7 @@ flowchart LR
     zmw_spotify["ZmwSpotify<br/><code>zmw_spotify</code>"]
     zmw_sucks["ZmwSucks<br/><code>zmw_sucks</code>"]
     zmw_text_to_speech["ZmwTextToSpeech<br/><code>zmw_text_to_speech</code>"]
+    zmw_tv["ZmwTv<br/><code>zmw_tv</code>"]
     zmw_unifi_clientmon["ZmwUnifiClientmon<br/><code>zmw_unifi_clientmon</code>"]
     zmw_visitor_detect["ZmwVisitorDetect<br/><code>zmw_visitor_detect</code>"]
     zigbee2mqtt(["zigbee2mqtt<br/><i>Zigbee2MQTT daemon</i>"])
@@ -143,6 +145,7 @@ flowchart LR
     zmw_visitor_detect <--> zmw_reolink_cams
 
     class zigbee2mqtt external;
+    class zmw_astrodock_config passive;
     class zmw_cronenbergs passive;
     classDef external fill:#fde68a,stroke:#b45309,color:#111;
     classDef passive fill:#e5e7eb,stroke:#9ca3af,color:#6b7280,stroke-dasharray:4 3;
@@ -151,6 +154,59 @@ flowchart LR
 <!-- END MQTT MAP -->
 
 # Supported Services
+
+# ZmwAstrodockConfig
+
+Sets up the Portals running AstroDock (`~/src/AstroDock`) from one file. Each device listed in `config.json` is sent
+its settings over the homeboard MQTT broker (the one zmw_homeboard talks to), and the UI shows how each device stands.
+What a device does with them, and the rules that let a server and a device of different ages work together, are in
+AstroDock's `MANAGED.md`.
+
+The settings are only edited in `config.json`: the service restarts by itself when it changes, and sends every device
+its settings again. A device only takes them while its MQTT tab's "Config managed by the MQTT broker" is on
+(`tools/push-config.sh --config-managed true`).
+
+## Configuration
+
+| Key | Description |
+|-----|-------------|
+| `homeboard.mqtt_ip`, `homeboard.mqtt_port` | The broker the Portals use |
+| `base` | The settings every managed device gets, by section (`slideshow`, `albums`, `weather`, `night`, `announcements`, `calls`, `wakeword`). A section left out is left to each device |
+| `devices` | The managed devices, by topic prefix without the slash (`portaloficina`), each with where it differs from `base` |
+
+A device's own entry is merged into `base` section by section: `{"night": {"enabled": false}}` changes that one key,
+and `{"night": null}` leaves the whole section to the device. A key or section in a device's entry that `base` doesn't
+have is reported as a warning on the UI and in the log, being most likely a typo.
+
+`base` was first written from a Portal's own settings, read over adb (`run-as` on its preference files).
+
+## How it works
+
+- Each device's settings are published retained to `<prefix>/config`, at QoS 1, with a `rev` that is a hash of them,
+  on every connect to the broker. The device keeps the payload's hash, so the same settings sent again change nothing.
+- A device reports what it made of them in its `<prefix>/state` record's `config`: the `rev` it applied, and any
+  `missing`, `unknown` or `invalid` keys, or an `error`.
+- A device that is taken out of `config.json` has its retained `<prefix>/config` cleared, which gives it its settings
+  back (it keeps their values). Only a retained config that looks like ours (it has a `rev`) is cleared.
+- It reads every AstroDock's `<prefix>/availability` too, so a device that isn't managed is still listed.
+
+## WWW
+
+- `/` - The devices: whether each is up to date with its settings, what it reported about them, and where its settings
+  differ from `base`. Read only.
+- `/devices` - The same, as JSON: `broker_connected`, `warnings` (mistakes in config.json) and one entry per
+  device, with its `status` (unmanaged, unknown, no_report, switched_off, error, in_sync, pending or offline), its
+  `report` (its `state.config`) and its `overrides` (where its settings differ from `base`).
+
+## Testing
+
+`make test_fake_device` publishes a made-up AstroDock (`fake-portal`) to the homeboard broker, and
+`make test_fake_device_clear` removes it. `make test_listen_device HB=<prefix>` shows what a device is sent and its
+state record.
+
+## MQTT
+
+**Topic:** `zmw_astrodock_config`
 
 # ZmwCatSnackDispenser
 
@@ -508,7 +564,9 @@ ZmwContactmon logs an error and skips its sensors' chimes for its maximum, so th
 
 `door_presence.py` decides what each door opening is, from the signals within `presence_correlation_window_secs`
 before it:
-- **Faces** at the door (ZmwVisitorDetect): known visitors by name, others as `unknown`.
+- **Faces** at the door (ZmwVisitorDetect): known visitors by name, others as `unknown`. A face counts from when it
+  was last seen: ZmwVisitorDetect's `on_people_still_present` says who is still at the door, so someone who waits
+  outside for minutes is still seen when the door opens.
 - **Phones** joining the network (ZmwUnifiClientmon's `user_home`): user names must match the visitors' names in
   ZmwVisitorDetect, or the same person is welcomed twice.
 - **Doorbell rings.**
@@ -948,8 +1006,10 @@ its trigger check and in its recording, with the same trigger audio.
 ### Trigger check
 
 The `<name>.wav` of a trigger check is its trigger audio, which is sent to ZmwSpeechToText as below. The wake word is
-accepted if what it understood has a word close enough to "Jarvis" (eg "Hey Jarvis", "Sharvis", "Jervis", or "Jar
-vis"; `heard_wakeword()`), and rejected otherwise, nothing understood included. When it can't be checked, the
+accepted if what it understood has a word (or a few run together) spelled like "Jarvis" (eg "Sharvis", "Jar vis"),
+sounding like "Hey Jarvis" (eg "Hey John Bus"; a looser match passes when the device's `ww_score` is high), or a
+known mishearing of it (eg "HRPs"), and rejected otherwise, nothing understood included (`wakeword_check.py`; the
+verdict's `reason` says what matched). When it can't be checked, the
 verdict is an error instead, with `accept` false: there'd be no point in recording what's said next, as it couldn't
 be transcribed either. The error codes:
 
@@ -968,9 +1028,10 @@ for recordings, below.
 
 A recording's trigger audio goes to `<name>.trigger.wav` (`ww_trigger_file` in the `.json`; null when the device
 didn't send it). Each saved recording is sent to ZmwSpeechToText: `transcribe` with its `wav_path`, `source`
-`homeboard/<prefix>` (who asked, as ZmwSpeechToText's history and UI show it) and `req_id` the file's name without
-`.wav`. Its answer echoes all three, and is only taken if they match an event that still exists and the homeboard
-its `.json` says recorded it. What it understood (`text`, `confidence`, `transcribe_s`) is added to the `.json` as
+`homeboard/<prefix>` (who asked, as ZmwSpeechToText's history and UI show it), `req_id` the file's name without
+`.wav`, and `transcription_purpose` `assistant`, so ZmwAssistant acts on what it says (a trigger check's is
+`wakeword_check` instead, which ZmwAssistant ignores). Its answer echoes them all, and is only taken if its path,
+source and req_id match an event that still exists and the homeboard its `.json` says recorded it. What it understood (`text`, `confidence`, `transcribe_s`) is added to the `.json` as
 `transcription`; if it couldn't transcribe it (`transcription_failed`), `transcription` is `{"error"}` instead, and
 the device is sent an empty transcription, so it says nothing was understood rather than wait until it gives up.
 As it is sent, the homeboard is told on `<prefix>/cmd/voice/processing` (`{"id"}`), so it shows "Transcribing…"
@@ -1249,7 +1310,7 @@ Turn on, at 80% brightness, all lights whose name starts with prefix (a group, e
 
 | Param | Description |
 |-------|-------------|
-| `prefix?` | Group or light name prefix (eg 'TVRoom') (one of: `runtime.light_prefixes`) |
+| `prefix?` | Group or light name prefix (eg 'TVRoom') (one of: `runtime_state.light_prefixes`) |
 
 Reply on `all_lights_on_reply`: all_lights_on completed
 
@@ -1263,7 +1324,7 @@ Turn off all lights whose name starts with prefix (a group, eg a room, or a sing
 
 | Param | Description |
 |-------|-------------|
-| `prefix?` | Group or light name prefix (eg 'TVRoom') (one of: `runtime.light_prefixes`) |
+| `prefix?` | Group or light name prefix (eg 'TVRoom') (one of: `runtime_state.light_prefixes`) |
 
 Reply on `all_lights_off_reply`: all_lights_off completed
 
@@ -1424,7 +1485,7 @@ Cam snapshot
 
 | Param | Description |
 |-------|-------------|
-| `cam_alias` | Camera name (one of: `runtime.cam_aliases`) |
+| `cam_alias` | Camera name (one of: `runtime_state.cam_aliases`) |
 
 Reply on `snap_reply`: Snapshot ready
 
@@ -1441,7 +1502,7 @@ Start recording
 
 | Param | Description |
 |-------|-------------|
-| `cam_alias` | Camera name (one of: `runtime.cam_aliases`) |
+| `cam_alias` | Camera name (one of: `runtime_state.cam_aliases`) |
 | `secs` | Duration (seconds) |
 
 #### `ls_cams`
@@ -1640,7 +1701,7 @@ Read values for one specific sensor by name
 
 | Param | Description |
 |-------|-------------|
-| `name` | Sensor (eg 'Living_Room', 'Weather') (one of: `runtime.sensor_names`) |
+| `name` | Sensor (eg 'Living_Room', 'Weather') (one of: `runtime_state.sensor_names`) |
 
 Reply on `get_sensor_values_reply`: Dict of metric name to current value
 
@@ -1654,7 +1715,7 @@ Read a metric (temperature, humidity) across all online sensors
 
 | Param | Description |
 |-------|-------------|
-| `metric` | Metric (eg 'temperature', 'humidity'...) (one of: `runtime.metrics`) |
+| `metric` | Metric (eg 'temperature', 'humidity'...) (one of: `runtime_state.metrics`) |
 
 Reply on `get_all_sensor_values_reply`: Dict of sensor name to metric value
 
@@ -1688,7 +1749,7 @@ List sensors measuring this metric
 
 | Param | Description |
 |-------|-------------|
-| `metric` | Metric name (one of: `runtime.metrics`) |
+| `metric` | Metric name (one of: `runtime_state.metrics`) |
 
 Reply on `get_sensors_measuring_reply`: List of sensor name strings
 
@@ -1706,7 +1767,7 @@ This service will let you know the health of your ZMW services at a glance. It w
 * Let you read detailed logs of each service.
 * Provide a quick link to each service.
 * Display the systemd status of a service (a systemd service may be running, but not registered as a ZMW service. A ZMW service may also be running, but not registered to systemd).
-* Display a list of errors: ZmwServicemon will tail the journal for each ZMW service, and will capture errors and warnings. These will be displayed in ZmwServicemon www.
+* Display a list of errors: ZmwServicemon will tail the journal for each ZMW service, and will capture errors and warnings. These will be displayed in ZmwServicemon www. journald stores whatever a service prints to stdout/stderr as INFO, so services that can't log with real levels (eg docker compose stacks, which relay their containers' output) look error-free; list them in `recover_log_level` (config) to read the level from the text of each line instead (`ERROR ...`, `[WRN]`, `"level":"warn"`...).
 * Optional SMS integration: integrates with ZmwSms to send you an SMS when the system encounters an error (`msg_reason` `system error`). Errors from services listed in `telegram_ignore_services` (config) are still captured and displayed, but never sent over SMS; useful for noisy services.
 
 
@@ -2100,7 +2161,7 @@ Move Spotify playback to set of Sonos speakers
 
 | Param | Description |
 |-------|-------------|
-| `<speaker_name>` | Speaker to play on, as a key; its value is {"vol?": level 0-100} (one of: `runtime.speaker_names`) |
+| `<speaker_name>` | Speaker to play on, as a key; its value is {"vol?": level 0-100} (one of: `runtime_state.speaker_names`) |
 
 #### `spotify_hijack_or_toggle_play`
 
@@ -2108,7 +2169,7 @@ If playing, pause. If paused, resume. Otherwise, start a new Spotify hijack
 
 | Param | Description |
 |-------|-------------|
-| `<speaker_name>` | Speaker to play on, as a key; its value is {"vol?": level 0-100} (one of: `runtime.speaker_names`) |
+| `<speaker_name>` | Speaker to play on, as a key; its value is {"vol?": level 0-100} (one of: `runtime_state.speaker_names`) |
 
 #### `pause`
 
@@ -2120,7 +2181,7 @@ Pause playback on a set of speakers (and on any speaker grouped with them), if p
 
 #### `stop_all`
 
-Stop playback, destroy groups
+Stop playback on every playing speaker
 
 _No parameters._
 
@@ -2318,7 +2379,7 @@ Offline speech-to-text service using NVIDIA's Canary 180M flash model (int8, thr
 ## WWW
 
 - `/` -- Monitoring UI (served from `www/` directory)
-- `POST /transcribe` -- Upload raw audio bytes, returns JSON `{source, req_id, file, text, confidence, audio_s, transcribe_s}`, or a 422 with `{source, req_id, file, error}` (also announced as `transcription_failed`) if it can't be decoded
+- `POST /transcribe` -- Upload raw audio bytes, returns JSON `{source, req_id, transcription_purpose, file, text, confidence, audio_s, transcribe_s}`, or a 422 with `{source, req_id, transcription_purpose, file, error}` (also announced as `transcription_failed`) if it can't be decoded
 - `GET /history` -- Last 20 transcription results as a JSON array, failures included (with `error` instead of `text`). Entries with a file also have `file_shown` (the path relative to its `allowed_paths` dir's parent, eg
   `tmp/zmw_homeboard_wakeword/x.wav`) and `file_downloadable` (whether `/audio` can serve it), for the UI; the MQTT history doesn't
 - `GET /audio?path=<file>` -- Download the audio of a history entry: only files in the history, and in `allowed_paths`
@@ -2331,9 +2392,15 @@ an id of its own, `req_id` (a string or an int; null if missing). Both are echoe
 Several requests can be in flight (they're decoded one at a time); each answer carries its own `file`, `source` and
 `req_id`, in whatever order they finish.
 
+Every transcription is announced to everyone, so a request may also say what its text is for, in
+`transcription_purpose` (a string; null if missing). It's echoed back like `req_id`, and listeners use it to tell
+whether to act on a transcription: ZmwAssistant only acts on `assistant`, eg what a homeboard heard after its wake
+word, and not on a homeboard's wake word check (`wakeword_check`). SMS voice notes and HTTP uploads have none, so
+nothing acts on them on its own; their requesters (or a later change) decide what to do with them.
+
 A request that can't be transcribed (path not in `allowed_paths`, no such file, audio that can't be decoded, no path
-at all) gets a `transcription_failed` announcement instead, `{source, req_id, file, error}`, so its requester
-needn't wait. Silence isn't a failure: it's a `transcription` with empty `text`.
+at all) gets a `transcription_failed` announcement instead, `{source, req_id, transcription_purpose, file, error}`,
+so its requester needn't wait. Silence isn't a failure: it's a `transcription` with empty `text`.
 
 Nor is speech the model didn't understand, which is also an empty `text`. When Canary finds no speech it wants to end
 the transcript at once, and sherpa-onnx then forces some token out: that comes back as punctuation only (usually `.`),
@@ -2363,6 +2430,7 @@ Transcribe audio. Answered with a transcription, or transcription_failed
 | `path?` | (fallback) Local path to audio |
 | `source?` | Who asked (eg homeboard/kitchen), echoed back and shown in the history; default mqtt |
 | `req_id?` | The requester's own id for this request (string or int), echoed back |
+| `transcription_purpose?` | What the text is for (eg assistant, wakeword_check), echoed back so listeners can tell whether to act on it; ZmwAssistant only acts on assistant. Default null |
 
 #### `get_history`
 
@@ -2372,7 +2440,7 @@ _No parameters._
 
 Reply on `get_history_reply`: Transcription history, failures included (those have error instead of text)
 
-Payload: `[{'source': 'Who asked', 'req_id': "The request's req_id, or null", 'file': 'Path', 'text': 'Result', 'confidence': 'Confidence metrics', 'audio_s': 'Audio length (s)', 'transcribe_s': 'Transcription time (s)', 'error?': 'Why it failed'}]`
+Payload: `[{'source': 'Who asked', 'req_id': "The request's req_id, or null", 'transcription_purpose': "The request's transcription_purpose, or null", 'file': 'Path', 'text': 'Result', 'confidence': 'Confidence metrics', 'audio_s': 'Audio length (s)', 'transcribe_s': 'Transcription time (s)', 'error?': 'Why it failed'}]`
 
 ### Announcements
 
@@ -2384,6 +2452,7 @@ A transcription completed
 |-------|-------------|
 | `source` | http|sms|mqtt, or the request's source |
 | `req_id` | The request's req_id, or null |
+| `transcription_purpose` | The request's transcription_purpose, or null (always null for SMS voice notes and HTTP uploads) |
 | `file?` | Path to file |
 | `text` | Result; empty if nothing was understood |
 | `confidence` | {'language': "Detected lang (null: Canary doesn't report it)", 'language_prob': 'Lang confidence (null)', 'avg_log_prob': 'Transcription confidence (null)', 'no_speech_prob': 'Probability of no speech (null)'} |
@@ -2398,6 +2467,7 @@ A transcribe request (or an SMS voice note, or an HTTP upload) couldn't be trans
 |-------|-------------|
 | `source` | As in transcription |
 | `req_id` | As in transcription |
+| `transcription_purpose` | As in transcription |
 | `file` | Path to file, or null if the request had none |
 | `error` | Why |
 
@@ -2608,9 +2678,12 @@ Current state of all robots
 
 _No parameters._
 
-Reply on `get_runtime_state_reply`: Map of robot alias to state
+Reply on `get_runtime_state_reply`: State of all robots
 
-See `<alias>/state`
+| Field | Description |
+|-------|-------------|
+| `robots` | Map of robot alias to state (see `<alias>/state`) |
+| `robot_aliases` | Robot aliases |
 
 #### `get_history`
 
@@ -2630,7 +2703,7 @@ Start cleaning (or resume, if paused)
 
 | Param | Description |
 |-------|-------------|
-| `alias` | Robot alias, as in config |
+| `alias?` | Robot alias, as in config. Optional if there's only one robot (one of: `runtime_state.robot_aliases`) |
 
 Reply on `start_reply`: start sent to robot (or failed to)
 
@@ -2645,7 +2718,7 @@ Pause cleaning
 
 | Param | Description |
 |-------|-------------|
-| `alias` | Robot alias, as in config |
+| `alias?` | Robot alias, as in config. Optional if there's only one robot (one of: `runtime_state.robot_aliases`) |
 
 Reply on `pause_reply`: pause sent to robot (or failed to)
 
@@ -2660,7 +2733,7 @@ Stop cleaning, and stay where it is
 
 | Param | Description |
 |-------|-------------|
-| `alias` | Robot alias, as in config |
+| `alias?` | Robot alias, as in config. Optional if there's only one robot (one of: `runtime_state.robot_aliases`) |
 
 Reply on `stop_reply`: stop sent to robot (or failed to)
 
@@ -2675,7 +2748,7 @@ Stop cleaning, and go back to the dock
 
 | Param | Description |
 |-------|-------------|
-| `alias` | Robot alias, as in config |
+| `alias?` | Robot alias, as in config. Optional if there's only one robot (one of: `runtime_state.robot_aliases`) |
 
 Reply on `dock_reply`: dock sent to robot (or failed to)
 
@@ -2690,7 +2763,7 @@ Play the locate chime, without moving
 
 | Param | Description |
 |-------|-------------|
-| `alias` | Robot alias, as in config |
+| `alias?` | Robot alias, as in config. Optional if there's only one robot (one of: `runtime_state.robot_aliases`) |
 
 Reply on `find_reply`: find sent to robot (or failed to)
 
@@ -2852,6 +2925,48 @@ Reply on `get_voices_reply`: Available voices
 
 Payload: `[{'voice_id': 'ID', 'name': 'Name', 'locale': 'Locale', 'lang': 'Lang', 'quality': 'Quality'}]`
 
+# ZmwTv
+
+Controls an LG WebOS TV.
+
+## Setup
+
+- Power on uses Wake-on-LAN: enable "Mobile TV On" / "Turn on via Wi-Fi" in the TV's General settings.
+- Everything else needs the service paired with the TV: click "Enroll" in the UI with the TV on, and accept the prompt.
+
+## WWW
+
+- `/` - UI
+- `PUT /power_on`, `PUT /power_off`, `PUT /select_input/<input>`
+- `GET /state` - Pairing state
+- `PUT /enroll` - Pair with the TV
+
+## MQTT
+
+**Topic:** `zmw_tv`
+
+### Commands
+
+#### `power_on`
+
+Power on the TV
+
+_No parameters._
+
+#### `power_off`
+
+Power off the TV
+
+_No parameters._
+
+#### `select_input`
+
+Switch the TV input. If the TV is off, powers it on first
+
+| Param | Description |
+|-------|-------------|
+| `input` | Input to switch to (one of: hdmi-1, hdmi-2, hdmi-3, hdmi-4) |
+
 # ZmwVisitorDetect
 
 Detects people at the doorbell and identifies them, discovering frequent visitors on its own (no enrolment).
@@ -2875,7 +2990,9 @@ Per frame (4 fps, newest frame wins), cheapest checks first:
    open); `"off"` never runs it (people are then only reported through their faces, so never at night).
 4. Face stage (day): SCRFD on the full frame -> face tracker -> quality gate (confidence, size, frontal) ->
    ArcFace on faces that pass the gate. Once a track has 2 good faces it is decided: same person as earlier
-   in the session (nothing), a known visitor (`on_face_identified`) or unknown (`on_face_detected`).
+   in the session (nothing), a known visitor (`on_face_identified`) or unknown (`on_face_detected`). While
+   their faces are still seen, `on_people_still_present` says who is still there (no pictures), at most every
+   `presence_every_s` (10 s): ZmwDoorman uses it to tell who opens the door after waiting outside.
 
 After a session, unknown faces are clustered; a face seen in 3 visits on 2 different days becomes "Visitor N"
 (`on_new_frequent_visitor`). Name visitors in the UI (Visitors tab, Rename); names are kept in the identity
@@ -3002,6 +3119,22 @@ A known visitor's face. Once per visitor per session
 | `face_crop_path` | Aligned 112px face |
 | `context_crop_path` | Crop around the face |
 | `notify_img_path` | Large crop around the face in notification_img_dir, or null |
+
+#### `on_people_still_present`
+
+Faces of people already reported in this session (on_face_identified or on_face_detected) are still seen: who was seen since the last of those events. At most every presence_every_s (10 s), day only (faces), no pictures
+
+| Field | Description |
+|-------|-------------|
+| `event` | on_people_still_present |
+| `cam_alias` | Camera |
+| `session_id` | Session id |
+| `trigger` | motion, ring or injected |
+| `timestamp` | float epoch |
+| `t` | Seconds into the session |
+| `day_night` | day |
+| `known` | [{'visitor_id': 'Stable id, eg visitor_3', 'name': 'Display name'}] |
+| `unknown` | True if someone reported as unknown was seen too |
 
 #### `on_new_frequent_visitor`
 

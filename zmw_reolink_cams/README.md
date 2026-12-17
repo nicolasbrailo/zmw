@@ -68,7 +68,7 @@ Cam snapshot
 
 | Param | Description |
 |-------|-------------|
-| `cam_alias` | Camera name (one of: `runtime.cam_aliases`) |
+| `cam_alias` | Camera name (one of: `runtime_state.cam_aliases`) |
 
 Reply on `snap_reply`: Snapshot ready
 
@@ -85,7 +85,7 @@ Start recording
 
 | Param | Description |
 |-------|-------------|
-| `cam_alias` | Camera name (one of: `runtime.cam_aliases`) |
+| `cam_alias` | Camera name (one of: `runtime_state.cam_aliases`) |
 | `secs` | Duration (seconds) |
 
 #### `ls_cams`

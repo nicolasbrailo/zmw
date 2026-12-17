@@ -81,7 +81,7 @@ Move Spotify playback to set of Sonos speakers
 
 | Param | Description |
 |-------|-------------|
-| `<speaker_name>` | Speaker to play on, as a key; its value is {"vol?": level 0-100} (one of: `runtime.speaker_names`) |
+| `<speaker_name>` | Speaker to play on, as a key; its value is {"vol?": level 0-100} (one of: `runtime_state.speaker_names`) |
 
 #### `spotify_hijack_or_toggle_play`
 
@@ -89,7 +89,7 @@ If playing, pause. If paused, resume. Otherwise, start a new Spotify hijack
 
 | Param | Description |
 |-------|-------------|
-| `<speaker_name>` | Speaker to play on, as a key; its value is {"vol?": level 0-100} (one of: `runtime.speaker_names`) |
+| `<speaker_name>` | Speaker to play on, as a key; its value is {"vol?": level 0-100} (one of: `runtime_state.speaker_names`) |
 
 #### `pause`
 
@@ -101,7 +101,7 @@ Pause playback on a set of speakers (and on any speaker grouped with them), if p
 
 #### `stop_all`
 
-Stop playback, destroy groups
+Stop playback on every playing speaker
 
 _No parameters._
 
