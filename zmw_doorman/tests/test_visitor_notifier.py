@@ -43,7 +43,8 @@ def unknown(sid='s1', img='/tmp/shared/unknown.jpg'):
             'closest': None, 'notify_img_path': img}
 
 
-CFG = {'visitor_face_wait_secs': 5, 'visitor_notify_repeat_secs': 120, 'visitor_notify_injected': False}
+CFG = {'visitor_face_wait_secs': 5, 'visitor_notify_repeat_secs': 1800, 'visitor_notify_unknown_repeat_secs': 120,
+       'visitor_notify_injected': False}
 
 
 class TestVisitorNotifier:
@@ -100,10 +101,28 @@ class TestVisitorNotifier:
         # Someone else in the second session still gets through
         self.ev('on_face_identified', identified('s2', vid='visitor_4', name='Emma'))
         assert self.sent[-1][1] == 'Emma is at the door'
-        self.clock.advance(121)
+        # Still lingering minutes later: no new picture
+        self.clock.advance(600)
         self.ev('on_person_detected', person('s3'))
         self.ev('on_face_identified', identified('s3'))
+        assert len(self.sent) == 2
+        self.clock.advance(1201)
+        self.ev('on_person_detected', person('s4'))
+        self.ev('on_face_identified', identified('s4'))
         assert self.sent[-1][1] == 'Belen is at the door'
+
+    def test_unknown_visitors_repeat_sooner(self):
+        self.ev('on_person_detected', person('s1'))
+        self.ev('on_face_detected', unknown('s1'))
+        self.clock.advance(60)
+        self.ev('on_person_detected', person('s2'))
+        self.ev('on_face_detected', unknown('s2'))
+        assert len(self.sent) == 1
+        # May be someone else by now
+        self.clock.advance(61)
+        self.ev('on_person_detected', person('s3'))
+        self.ev('on_face_detected', unknown('s3'))
+        assert [t for _, t in self.sent] == ['Unknown visitor at the door'] * 2
 
     def test_injected_sessions_ignored_by_default(self):
         self.ev('on_person_detected', person(trigger='injected'))
@@ -170,8 +189,10 @@ class TestVisitorNotifier:
 class TestArrivalNotification:
     def setup_method(self):
         self.clock = FakeClock()
+        self.sent = []
         self.arrivals = []
-        self.notifier = VisitorNotifier(CFG, lambda path, text: None, self.clock.schedule, now=self.clock.now,
+        self.notifier = VisitorNotifier(CFG, lambda path, text: self.sent.append((path, text)), self.clock.schedule,
+                                        now=self.clock.now,
                                         send_arrival=lambda path, text: self.arrivals.append((path, text)))
 
     @staticmethod
@@ -182,7 +203,36 @@ class TestArrivalNotification:
         faces = [{'who': 'visitor_3', 'name': 'Alice', 'img': '/f/alice.jpg'},
                  {'who': 'unknown', 'name': None, 'img': '/f/unknown.jpg'}]
         self.notifier.on_door_decision(self.decision('arriving', ['Alice', 'unknown'], faces, '/snaps/first.jpg'))
-        assert self.arrivals == [('/snaps/first.jpg', 'Arrived: Alice, someone unknown')]
+        assert self.arrivals == [('/snaps/first.jpg', 'Alice, someone unknown are home')]
+
+    def test_arrival_after_their_picture_is_sent_without_one(self):
+        self.notifier.on_visitor_event('on_face_identified', identified(vid='visitor_3', name='Belen'))
+        self.clock.advance(53)
+        faces = [{'who': 'visitor_3', 'name': 'Belen', 'img': '/f/belen.jpg'}]
+        self.notifier.on_door_decision(self.decision('arriving', ['Belen'], faces, '/f/belen.jpg'))
+        assert self.arrivals == [(None, 'Belen is home')]
+
+    def test_arrival_with_a_new_face_keeps_the_picture(self):
+        self.notifier.on_visitor_event('on_face_identified', identified(vid='visitor_3', name='Belen'))
+        faces = [{'who': 'visitor_3', 'name': 'Belen', 'img': '/f/belen.jpg'},
+                 {'who': 'visitor_4', 'name': 'Emma', 'img': '/f/emma.jpg'}]
+        self.notifier.on_door_decision(self.decision('arriving', ['Belen', 'Emma'], faces, '/snaps/first.jpg'))
+        assert self.arrivals == [('/snaps/first.jpg', 'Belen, Emma are home')]
+
+    def test_arrival_after_their_picture_expired_keeps_the_picture(self):
+        self.notifier.on_visitor_event('on_face_detected', unknown())
+        self.clock.advance(121)
+        faces = [{'who': 'unknown', 'name': None, 'img': '/f/unknown.jpg'}]
+        self.notifier.on_door_decision(self.decision('arriving', ['unknown'], faces, '/f/unknown.jpg'))
+        assert self.arrivals == [('/f/unknown.jpg', 'someone unknown is home')]
+
+    def test_face_after_arrival_isnt_sent(self):
+        faces = [{'who': 'visitor_3', 'name': 'Belen', 'img': '/f/belen.jpg'}]
+        self.notifier.on_door_decision(self.decision('arriving', ['Belen'], faces, '/f/belen.jpg'))
+        self.clock.advance(20)
+        self.notifier.on_visitor_event('on_face_identified', identified(vid='visitor_3', name='Belen'))
+        assert len(self.arrivals) == 1
+        assert not self.sent
 
     def test_arrival_without_faces_isnt_sent(self):
         self.notifier.on_door_decision(self.decision('arriving', ['Alice'], [], None))

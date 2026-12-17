@@ -5,15 +5,18 @@ visitor_face_wait_secs; a face (identified or not) arriving in that time is sent
 is sent when the wait ends. At night faces are never analysed, so the person picture goes out at once. A face
 arriving after the person picture is sent as one follow-up (so is a second person, or an unknown face later
 identified). The person picture ("Someone is at the door") is disabled for now: too noisy with passersby, until it's
-gated on distance to the camera. The same person (visitor id, "unknown visitor" or "someone") isn't sent again within
-visitor_notify_repeat_secs, so someone lingering at the door doesn't spam.
+gated on distance to the camera. A known visitor isn't sent again within visitor_notify_repeat_secs, so someone lingering
+at the door doesn't spam: we already have their picture (and know if they were misidentified). "Unknown visitor" and
+"someone" may be different people every time, so they use the shorter visitor_notify_unknown_repeat_secs.
 
 A newly discovered regular visitor (on_new_frequent_visitor) is announced separately, through send_new_visitor
 (reason door_new_visitor): it's rare, and says who to name in ZmwVisitorDetect's visitor_names.
 
 When the door opens for people arriving (DoorPresence's decision), and their faces were seen, one message says who came
-in, through send_arrival (reason door_arrival). Its picture is the face's crop for one person, else the camera's first
-motion snapshot. Arrivals without a face (eg only a phone, or a person at night) aren't sent.
+in ("X is home"), through send_arrival (reason door_arrival). Its picture is the face's crop for one person, else the
+camera's first motion snapshot; if all those faces were already sent within their repeat time (eg "X is at the door"
+a minute before), it's sent without a picture. Either way, the arrival counts as sending them. Arrivals without a face
+(eg only a phone, or a person at night) aren't sent.
 """
 import threading
 import time
@@ -59,6 +62,7 @@ class VisitorNotifier:
         """
         self._wait_secs = cfg['visitor_face_wait_secs']
         self._repeat_secs = cfg['visitor_notify_repeat_secs']
+        self._unknown_repeat_secs = cfg['visitor_notify_unknown_repeat_secs']
         self._notify_injected = cfg['visitor_notify_injected']
         self._send_photo = send_photo
         self._on_sent = on_sent
@@ -98,9 +102,21 @@ class VisitorNotifier:
         if decision['event'] != ARRIVING or not decision['faces']:
             return
         names = ['someone unknown' if who == UNKNOWN_PERSON else who for who in decision['people']]
-        text = f"Arrived: {', '.join(names)}"
-        log.info("Announcing over SMS: %s", text)
-        self._send_arrival(decision['img'], text)
+        text = f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} home"
+        with self._lock:
+            now = self._now()
+            # Their pictures were already sent (eg "X is at the door"): another one says nothing new
+            already_sent = all(self._sent_recently(face['who'], now) for face in decision['faces'])
+            for face in decision['faces']:
+                self._last_sent[face['who']] = now
+        img = None if already_sent else decision['img']
+        log.info("Announcing over SMS: %s (%s)", text, 'already sent their picture' if already_sent else img)
+        self._send_arrival(img, text)
+
+    def _sent_recently(self, who, now):
+        """True if who was sent within their repeat time"""
+        repeat_secs = self._repeat_secs if who not in (UNKNOWN_PERSON, 'someone') else self._unknown_repeat_secs
+        return who in self._last_sent and now - self._last_sent[who] < repeat_secs
 
     def _announce_new_visitor(self, msg):
         name = msg.get('name') or msg.get('visitor_id')
@@ -148,8 +164,8 @@ class VisitorNotifier:
         session.messages += 1
         session.who.add(who)
         now = self._now()
-        if now - self._last_sent.get(who, -self._repeat_secs) < self._repeat_secs:
-            log.info("Not sending '%s': sent less than %ss ago", text, self._repeat_secs)
+        if self._sent_recently(who, now):
+            log.info("Not sending '%s': sent %.0fs ago", text, now - self._last_sent[who])
             return
         img = msg.get('notify_img_path') or (session.person or {}).get('notify_img_path')
         if not img:

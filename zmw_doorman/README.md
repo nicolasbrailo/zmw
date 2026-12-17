@@ -22,7 +22,8 @@ Doorbell event handler and notification coordinator. Orchestrates door events us
 | `allowed_paths` | Dirs camera snapshots may come from; the last snap is only served from them. Forwarded snaps (eg over SMS) are checked by their receiver |
 | `relay_raw_cam_events` | Also send the camera's motion snapshot over SMS (reason `door_motion`: "Motion detected", at most one every 2 minutes) for any motion, person or not: to be notified of all motion, or as a fallback when ZmwVisitorDetect isn't running |
 | `visitor_face_wait_secs` | After ZmwVisitorDetect reports a person, wait this long for a face before sending the person picture (see below) |
-| `visitor_notify_repeat_secs` | Don't notify the same person again within this time |
+| `visitor_notify_repeat_secs` | Don't send the same known visitor's picture again within this time (eg 30 minutes) |
+| `visitor_notify_unknown_repeat_secs` | As `visitor_notify_repeat_secs`, for unknown visitors: shorter, since they may be different people each time |
 | `visitor_notify_injected` | Also notify sessions from test clips injected into ZmwVisitorDetect |
 | `presence_correlation_window_secs` | Signals within this time before the door opens decide who is coming or going (see below) |
 | `chime_skip_secs` | "Skip chimes" silences door chimes (and the welcome) for this long, 5s to 10 minutes (doorbell rings still play). ZmwContactmon caps it to its `chime_skip_max_secs`, see below |
@@ -80,13 +81,14 @@ before it:
 | Decision | When | Chime | Welcome | SMS (`door_arrival`) |
 |----------|------|-------|---------|----------------------|
 | `answering_door` | The doorbell rang | arriving if known people come in, else the generic one | known people (once every 30 minutes) | no |
-| `arriving` | A face (known or not), a phone joined, or a person seen in the last 10 seconds | arriving | known people (once every 30 minutes) | if faces were seen: "Arrived: ..." |
+| `arriving` | A face (known or not), a phone joined, or a person seen in the last 10 seconds | arriving | known people (once every 30 minutes) | if faces were seen: "X is home" |
 | `unknown` | At night (no faces), a person seen earlier | generic | no | no |
 | `likely_leaving` | By day, a person seen earlier, but no face | leaving | no | no |
 | `leaving` | Nothing seen | leaving | no | no |
 
 The welcome is "Welcome back, X, Y" (ZmwSpeakerAnnounce's TTS); unknown people aren't welcomed. The arrival SMS has the
-face's crop for one person, else the camera's first motion snapshot before the door opened. The visitor SMS (below) is
+face's crop for one person, else the camera's first motion snapshot before the door opened. If all their faces were
+already sent within their repeat time (eg "X is at the door" a minute before), it goes without a picture. The visitor SMS (below) is
 sent as before, whether the door opens or not. Skipping chimes skips the chimes and the welcome, not the SMS.
 
 The decision is made the moment the door opens, with what was seen until then: the chime's main job is telling people
@@ -122,7 +124,9 @@ face (`visitor_notifier.py`). Camera motion alone is only sent with `relay_raw_c
 - At night ZmwVisitorDetect only reports people, so the person picture goes out at once.
 - One follow-up per visit: a face arriving after the first message (late, a second person, or an unknown face
   identified later).
-- The same person isn't notified again within `visitor_notify_repeat_secs`.
+- A known visitor isn't sent again within `visitor_notify_repeat_secs` (we already have their picture, and know if
+  they were misidentified), nor after the arrival SMS sent them. Unknown visitors may be different people each time,
+  so they use the shorter `visitor_notify_unknown_repeat_secs`.
 - Pictures are large crops ZmwVisitorDetect writes to the services' shared scratch dir (its
   `notification_img_dir`), which must be in ZmwSms's `allowed_paths`. If ZmwVisitorDetect is down, nothing
   is sent (its missing dependency is alerted).
@@ -146,7 +150,7 @@ ZmwSms's `service_filter`):
 | `doorbell` | Doorbell pressed ("RING!", with the camera snapshot) |
 | `door_visitor` | Someone at the door, from ZmwVisitorDetect |
 | `door_new_visitor` | A newly discovered regular visitor |
-| `door_arrival` | People came in through the door ("Arrived: ..."), when their faces were seen |
+| `door_arrival` | People came in through the door ("X is home"), when their faces were seen |
 | `door_motion` | Camera motion, only with `relay_raw_cam_events` |
 | `door_snap` | Reply to `/door_snap`, sent back to the backend that asked |
 
