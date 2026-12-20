@@ -13,6 +13,7 @@ This service integrates with all other ZMW services running in the system to
 * Each section (lights, scenes, sensors, cameras...) can link to the main service, which exposes further functionality.
 * Contact monitoring: expose door states, and lets you bypass chimes (if your door is configured to play a chime when open).
 * Heating: monitor heating state and turn it on/off
+* Speakers and TVs in each room: a room's card lists the Sonos speakers and TVs (from ZmwTv) whose name starts with the room's name, with a few quick controls.
 * Doorbell cam: show last snap of the doorbell camera, and lets you take a new one. Also displays if the doorbell has rung recently.
 * Theming: supports Classless CSS themes.
 * Links to user-defined services: add more links to all of those services running in your LAN, so you have a centralised place to access them.
