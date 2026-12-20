@@ -11,13 +11,13 @@ Controls an LG WebOS TV. Service assumes a single TV needs to be controlled.
 
 | Key | Description |
 |-----|-------------|
-| `tv_mac` | MAC address of the TV |
+| `tvs` | List of TVs: `{"alias": ..., "mac": ...}`. The alias is how MQTT commands and the UI refer to the TV |
 
 ## WWW
 
-- `PUT /power_on`, `PUT /power_off`, `PUT /select_input/<input>`
-- `GET /state` - Pairing state
-- `PUT /enroll` - Pair with the TV
+- `PUT /power_on/<alias>`, `PUT /power_off/<alias>`, `PUT /select_input/<alias>/<input>`
+- `GET /state` - Pairing state of each TV
+- `PUT /enroll/<alias>` - Pair with the TV
 
 ## MQTT
 

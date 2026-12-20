@@ -1,0 +1,32 @@
+{
+  "description": "Controls a TV",
+  "transcription_keywords": ["tv", "television", "tele", "screen", "movie"],
+  "reads_mqtt_topic": [],
+  "writes_mqtt_topic": [],
+  "assistant_context": ["runtime_state.tvs"],
+  "commands": {
+    "power_on": {
+      "description": "Power on the TV",
+      "params": {
+        "tv": {"description": "TV alias", "values": "runtime_state.tvs"}
+      },
+      "transcription_keywords": ["on", "turn on", "power on"]
+    },
+    "power_off": {
+      "description": "Power off the TV",
+      "params": {
+        "tv": {"description": "TV alias", "values": "runtime_state.tvs"}
+      },
+      "transcription_keywords": ["off", "turn off", "power off"]
+    },
+    "select_input": {
+      "description": "Switch the TV input. If the TV is off, powers it on first",
+      "params": {
+        "tv": {"description": "TV alias", "values": "runtime_state.tvs"},
+        "input": {"description": "Input to switch to", "values": ["hdmi-1", "hdmi-2", "hdmi-3", "hdmi-4"]}
+      },
+      "transcription_keywords": ["input", "hdmi", "switch to"]
+    }
+  },
+  "announcements": {}
+}

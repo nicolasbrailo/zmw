@@ -1,0 +1,164 @@
+"""An LG webOS TV: its pairing and network state, on top of the stateless webos and utils layers."""
+import re
+import threading
+import time
+
+from zzmw_lib.logs import build_logger
+from zzmw_lib.runtime_state_cache import runtime_state_cache_get, runtime_state_cache_set
+
+from utils import discover_ip, wake
+from webos import pair, request, WebOsError, WebOsKeyRejected, WebOsUnreachable
+
+log = build_logger("Tv")
+
+# How long to wait for someone to accept the pairing prompt on the TV
+PAIRING_TIMEOUT_SECS = 60
+# After powering on the TV with WoL to send it a command: how long to wait for it to come up, and how often to retry
+WAKE_TIMEOUT_SECS = 45
+WAKE_RETRY_SECS = 3
+
+
+class Tv:
+    """An LG webOS TV, identified by its MAC. Commands return None on success, else an error message (also logged)."""
+
+    def __init__(self, alias, mac):
+        # Normalized: it's also part of this TV's keys in the runtime state cache
+        self._mac = mac.lower().replace("-", ":")
+        # For logs
+        self._name = f"{alias} ({self._mac})"
+        # Persisted across restarts: the client key the TV gave us when pairing, and its last IP. The last IP is needed
+        # because the ARP table may not have it (eg right after WoL, before we talk to the TV)
+        self._client_key_cache_key = f"tv_client_key_{self._mac}"
+        self._last_ip_cache_key = f"tv_last_ip_{self._mac}"
+        self._lock = threading.Lock()
+        self._client_key = runtime_state_cache_get(self._client_key_cache_key)
+        self._enrolling = False
+        self._enroll_error = None
+        self._last_ip = runtime_state_cache_get(self._last_ip_cache_key)
+
+    def get_state(self):
+        """Whether we're paired with the TV, and the status of an ongoing/failed pairing."""
+        return {
+            "enrolled": self._client_key is not None,
+            "enrolling": self._enrolling,
+            "enroll_error": self._enroll_error,
+        }
+
+    def enroll(self):
+        """Pair with the TV, in the background: the TV shows a prompt that someone must accept with the remote. Returns
+        right away; poll get_state for the result. No-op if already paired, or pairing."""
+        with self._lock:
+            if self._client_key is not None or self._enrolling:
+                return
+            self._enrolling = True
+            self._enroll_error = None
+        threading.Thread(target=self._enroll_bg, daemon=True).start()
+
+    def _enroll_bg(self):
+        error = "Unexpected error, see logs"
+        try:
+            error = self._try_pair()
+        finally:
+            with self._lock:
+                self._enrolling = False
+                self._enroll_error = error
+
+    def _try_pair(self):
+        """Pair with the TV and save its client key. Returns None on success, else an error message."""
+        try:
+            ip = self._find_ip()
+            log.info("Requesting pairing with TV %s at %s, waiting for someone to accept the prompt on the TV",
+                     self._name, ip)
+            key = pair(ip, PAIRING_TIMEOUT_SECS)
+        except WebOsError as ex:
+            log.warning("Pairing with TV %s failed: %s", self._name, ex)
+            return str(ex)
+
+        runtime_state_cache_set(self._client_key_cache_key, key)
+        self._client_key = key
+        log.info("Paired with TV %s at %s", self._name, ip)
+        return None
+
+    def power_on(self):
+        """Power on the TV via Wake-on-LAN. Fire and forget: there's no confirmation the TV woke up."""
+        wake(self._mac)
+
+    def power_off(self):
+        """Power off the TV."""
+        return self._request("ssap://system/turnOff")
+
+    def select_input(self, input_name):
+        """Switch the TV to `input_name` (eg 'hdmi-1'), powering it on first if it's off. Blocks until done, which can
+        take a while if the TV needs to boot."""
+        match = re.fullmatch(r"hdmi-(\d)", str(input_name).lower())
+        if match is None:
+            log.warning("Can't select TV input '%s': unknown input", input_name)
+            return f"Unknown input '{input_name}', expected eg 'hdmi-1'"
+        return self._request("ssap://tv/switchInput", {"inputId": f"HDMI_{match[1]}"}, wake_tv=True)
+
+    def _find_ip(self):
+        """The TV's IP, from the ARP table or the last one we saw. Raises WebOsUnreachable if we don't know it."""
+        ip = discover_ip(self._mac) or self._last_ip
+        if ip is None:
+            raise WebOsUnreachable(f"Can't find the TV on the network (no ARP entry for {self._mac}). Is it on?")
+        if ip != self._last_ip:
+            self._last_ip = ip
+            runtime_state_cache_set(self._last_ip_cache_key, ip)
+        return ip
+
+    def _request(self, uri, payload=None, wake_tv=False):
+        """Send an SSAP request to the TV. Returns None on success, else an error message (also logged). If the TV
+        doesn't accept our client key anymore, forgets it, so the UI offers to enroll again. With `wake_tv`, if the TV
+        is unreachable, powers it on and retries until it comes up (blocks up to WAKE_TIMEOUT_SECS).
+        Every request to the TV must go through here, never webos.request() directly, so a deauth is always handled."""
+        key = self._client_key
+        if key is None:
+            return "Not paired with the TV: enroll first"
+
+        try:
+            if wake_tv:
+                self._request_waking_tv(key, uri, payload)
+            else:
+                request(self._find_ip(), key, uri, payload)
+        except WebOsKeyRejected as ex:
+            log.warning("TV %s rejected our client key, forgetting it: %s", self._name, ex)
+            return self._on_deauth(key)
+        except WebOsError as ex:
+            log.warning("Request %s to TV %s failed: %s", uri, self._name, ex)
+            return str(ex)
+        return None
+
+    def _request_waking_tv(self, key, uri, payload):
+        """webos.request(), but if the TV is unreachable (ie off), power it on and retry until it comes up."""
+        try:
+            return request(self._find_ip(), key, uri, payload)
+        except WebOsUnreachable as ex:
+            log.info("TV %s seems off (%s): powering it on, will wait up to %ss for it to come up to send %s",
+                     self._name, ex, WAKE_TIMEOUT_SECS, uri)
+
+        wake(self._mac)
+        deadline = time.monotonic() + WAKE_TIMEOUT_SECS
+        while True:
+            time.sleep(WAKE_RETRY_SECS)
+            try:
+                return request(self._find_ip(), key, uri, payload)
+            except WebOsKeyRejected:
+                raise
+            except WebOsError as ex:
+                # While booting, the TV may refuse connections, or accept them but not serve requests yet: retry all
+                if time.monotonic() > deadline:
+                    raise WebOsError(f"TV didn't come up {WAKE_TIMEOUT_SECS}s after powering it on: {ex}") from ex
+                log.debug("TV %s not up yet, will retry %s: %s", self._name, uri, ex)
+
+    def _on_deauth(self, rejected_key):
+        """The TV doesn't accept `rejected_key` anymore: forget it, and tell the user (via get_state) to enroll again.
+        Returns the error message for the request that found out."""
+        with self._lock:
+            if self._client_key != rejected_key:
+                # A request with an old key raced with a new pairing: keep the new key
+                return "The TV rejected an old pairing; it's been replaced, try again"
+            self._client_key = None
+            self._enroll_error = ("The TV doesn't accept our pairing anymore (eg it was factory reset, or this device "
+                                  "was removed from its list of connected devices). Enroll again, with the TV on.")
+            runtime_state_cache_set(self._client_key_cache_key, None)
+            return self._enroll_error
