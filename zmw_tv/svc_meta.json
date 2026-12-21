@@ -26,6 +26,13 @@
         "input": {"description": "Input to switch to", "values": ["hdmi-1", "hdmi-2", "hdmi-3", "hdmi-4"]}
       },
       "transcription_keywords": ["input", "hdmi", "switch to"]
+    },
+    "ls_apps": {
+      "description": "Log to stdout the apps installed in the TV",
+      "params": {
+        "tv": {"description": "TV alias", "values": "runtime_state.tvs"}
+      },
+      "assistant_ignore": true
     }
   },
   "announcements": {}

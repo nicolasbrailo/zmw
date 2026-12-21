@@ -65,6 +65,15 @@ class ZmwTv(ZmwMqttService):
         log.info("Selecting TV %s input %s, requested via %s", alias, input_name, source)
         return self._tvs[alias].select_input(input_name)
 
+    def ls_apps(self, alias, source):
+        """Log the apps installed in the TV, with the ids to launch them. For setup and debugging: there's no reply."""
+        log.info("Listing TV %s apps, requested via %s", alias, source)
+        apps, error = self._tvs[alias].list_apps()
+        if error is not None:
+            return
+        lines = [f"  {app['id']}: {app['title']}" for app in sorted(apps, key=lambda a: str(a['title']).lower())]
+        log.info("TV %s has %d apps (id: title):\n%s", alias, len(apps), "\n".join(lines))
+
     def _run_bg(self, fn, *args, **kwargs):
         """Run fn in a background thread, to keep slow TV requests off the MQTT thread. Errors are logged by fn."""
         threading.Thread(target=fn, args=args, kwargs=kwargs, daemon=True).start()
@@ -97,6 +106,10 @@ class ZmwTv(ZmwMqttService):
                     log.warn("select_input: missing 'input' in payload: '%s'", payload)
                     return
                 self._run_bg(self.select_input, alias, payload['input'], source="MQTT")
+            case "ls_apps":
+                alias = self._mqtt_tv_alias(subtopic, payload)
+                if alias is not None:
+                    self._run_bg(self.ls_apps, alias, source="MQTT")
             case _:
                 # Ignore unknown subtopics
                 pass

@@ -96,6 +96,14 @@ class Tv:
             return f"Unknown input '{input_name}', expected eg 'hdmi-1'"
         return self._request("ssap://tv/switchInput", {"inputId": f"HDMI_{match[1]}"}, wake_tv=True)
 
+    def list_apps(self):
+        """Apps installed in the TV, that it can launch. Returns ([{'id', 'title'}...], None), or (None, error)."""
+        reply, error = self._request_reply("ssap://com.webos.applicationManager/listLaunchPoints")
+        if error is not None:
+            return None, error
+        apps = [{'id': lp.get('id'), 'title': lp.get('title')} for lp in reply.get('launchPoints', [])]
+        return apps, None
+
     def _find_ip(self):
         """The TV's IP, from the ARP table or the last one we saw. Raises WebOsUnreachable if we don't know it."""
         ip = discover_ip(self._mac) or self._last_ip
@@ -107,26 +115,31 @@ class Tv:
         return ip
 
     def _request(self, uri, payload=None, wake_tv=False):
-        """Send an SSAP request to the TV. Returns None on success, else an error message (also logged). If the TV
-        doesn't accept our client key anymore, forgets it, so the UI offers to enroll again. With `wake_tv`, if the TV
-        is unreachable, powers it on and retries until it comes up (blocks up to WAKE_TIMEOUT_SECS).
+        """_request_reply(), for requests whose reply we don't need. Returns None on success, else an error message."""
+        return self._request_reply(uri, payload, wake_tv)[1]
+
+    def _request_reply(self, uri, payload=None, wake_tv=False):
+        """Send an SSAP request to the TV. Returns (reply payload, None) on success, else (None, error message); errors
+        are also logged. If the TV doesn't accept our client key anymore, forgets it, so the UI offers to enroll again.
+        With `wake_tv`, if the TV is unreachable, powers it on and retries until it comes up (blocks up to
+        WAKE_TIMEOUT_SECS).
         Every request to the TV must go through here, never webos.request() directly, so a deauth is always handled."""
         key = self._client_key
         if key is None:
-            return "Not paired with the TV: enroll first"
+            return None, "Not paired with the TV: enroll first"
 
         try:
             if wake_tv:
-                self._request_waking_tv(key, uri, payload)
+                reply = self._request_waking_tv(key, uri, payload)
             else:
-                request(self._find_ip(), key, uri, payload)
+                reply = request(self._find_ip(), key, uri, payload)
         except WebOsKeyRejected as ex:
             log.warning("TV %s rejected our client key, forgetting it: %s", self._name, ex)
-            return self._on_deauth(key)
+            return None, self._on_deauth(key)
         except WebOsError as ex:
             log.warning("Request %s to TV %s failed: %s", uri, self._name, ex)
-            return str(ex)
-        return None
+            return None, str(ex)
+        return reply, None
 
     def _request_waking_tv(self, key, uri, payload):
         """webos.request(), but if the TV is unreachable (ie off), power it on and retry until it comes up."""
