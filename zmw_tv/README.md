@@ -11,11 +11,12 @@ Controls an LG WebOS TV. Service assumes a single TV needs to be controlled.
 
 | Key | Description |
 |-----|-------------|
-| `tvs` | List of TVs: `{"alias": ..., "mac": ...}`. The alias is how MQTT commands and the UI refer to the TV |
+| `tvs` | List of TVs: `{"alias": ..., "mac": ..., "app_shortcuts": ...}`. The alias is how MQTT commands and the UI refer to the TV |
+| `tvs[].app_shortcuts` | Optional: apps to show launch buttons for in the UI, as `[{"package": ..., "name": ...}]`. `make test_list_apps` logs the packages installed in a TV |
 
 ## WWW
 
-- `PUT /power_on/<alias>`, `PUT /power_off/<alias>`, `PUT /select_input/<alias>/<input>`
+- `PUT /power_on/<alias>`, `PUT /power_off/<alias>`, `PUT /select_input/<alias>/<input>`, `PUT /launch_app/<alias>/<package>`
 - `GET /state` - Pairing state of each TV
 - `PUT /enroll/<alias>` - Pair with the TV
 

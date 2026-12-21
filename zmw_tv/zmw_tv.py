@@ -21,7 +21,7 @@ class ZmwTv(ZmwMqttService):
             alias = tv_cfg['alias']
             if alias in self._tvs:
                 raise ValueError(f"Duplicate TV alias '{alias}' in config")
-            self._tvs[alias] = Tv(alias, tv_cfg['mac'])
+            self._tvs[alias] = Tv(alias, tv_cfg['mac'], tv_cfg.get('app_shortcuts'))
 
         www_path = os.path.join(pathlib.Path(__file__).parent.resolve(), 'www')
         self._public_url_base = www.register_www_dir(www_path)
@@ -32,6 +32,10 @@ class ZmwTv(ZmwMqttService):
         # Blocks until the input is switched, which can take a while if the TV needs to be powered on first
         www.serve_url('/select_input/<alias>/<input_name>',
                       lambda alias, input_name: self._www_cmd(alias, self.select_input, input_name),
+                      methods=['PUT'])
+        # Same as select_input: blocks while the TV is powered on, if it's off
+        www.serve_url('/launch_app/<alias>/<package>',
+                      lambda alias, package: self._www_cmd(alias, self.launch_app, package),
                       methods=['PUT'])
 
     def get_runtime_state(self):
@@ -64,6 +68,11 @@ class ZmwTv(ZmwMqttService):
         """Switch the TV input, powering it on first if it's off. Returns None on success, else an error message."""
         log.info("Selecting TV %s input %s, requested via %s", alias, input_name, source)
         return self._tvs[alias].select_input(input_name)
+
+    def launch_app(self, alias, package, source):
+        """Launch an app in the TV, powering it on first if it's off. Returns None on success, else an error message."""
+        log.info("Launching app %s in TV %s, requested via %s", package, alias, source)
+        return self._tvs[alias].launch_app(package)
 
     def ls_apps(self, alias, source):
         """Log the apps installed in the TV, with the ids to launch them. For setup and debugging: there's no reply."""

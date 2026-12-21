@@ -11,8 +11,8 @@ class TvCtrl extends React.Component {
     this.state = {
       // TV alias => its state
       tvs: null,
-      // TV alias => true while switching its input
-      selectingInput: {},
+      // TV alias => true while running a slow command (switching input, launching an app)
+      busy: {},
     };
     this.fetchState = this.fetchState.bind(this);
     this.poller = null;
@@ -58,16 +58,24 @@ class TvCtrl extends React.Component {
     mJsonPut(this.tvUrl('power_off', alias), {}, (res) => this.onCmdReply(alias, res));
   }
 
-  selectInput(alias, inputName) {
-    // Slow if the TV is off: the service powers it on and waits for it to come up before switching
-    const setSelecting = (v) => this.setState((s) => ({ selectingInput: { ...s.selectingInput, [alias]: v } }));
-    setSelecting(true);
-    mJsonPut(`${this.tvUrl('select_input', alias)}/${inputName}`, {}, (res) => {
+  // For commands that are slow if the TV is off: the service powers it on and waits for it to come up first
+  slowCmd(alias, url) {
+    const setBusy = (v) => this.setState((s) => ({ busy: { ...s.busy, [alias]: v } }));
+    setBusy(true);
+    mJsonPut(url, {}, (res) => {
       this.onCmdReply(alias, res);
-      setSelecting(false);
+      setBusy(false);
     }, () => {
-      setSelecting(false);
+      setBusy(false);
     });
+  }
+
+  selectInput(alias, inputName) {
+    this.slowCmd(alias, `${this.tvUrl('select_input', alias)}/${inputName}`);
+  }
+
+  launchApp(alias, pkg) {
+    this.slowCmd(alias, `${this.tvUrl('launch_app', alias)}/${encodeURIComponent(pkg)}`);
   }
 
   enroll(alias) {
@@ -81,10 +89,16 @@ class TvCtrl extends React.Component {
         <button onClick={() => this.powerOn(alias)}>Power on</button>
         {tv.enrolled && <button onClick={() => this.powerOff(alias)}>Power off</button>}
         {tv.enrolled && (
-          <button onClick={() => this.selectInput(alias, 'hdmi-1')} disabled={this.state.selectingInput[alias]}>
+          <button onClick={() => this.selectInput(alias, 'hdmi-1')} disabled={this.state.busy[alias]}>
             HDMI 1
           </button>
         )}
+        {tv.enrolled && tv.app_shortcuts.map((app) => (
+          <button key={app.package} onClick={() => this.launchApp(alias, app.package)}
+                  disabled={this.state.busy[alias]}>
+            {app.name}
+          </button>
+        ))}
         {!tv.enrolled && (
           <button onClick={() => this.enroll(alias)} disabled={tv.enrolling}>Enroll</button>
         )}

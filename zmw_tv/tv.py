@@ -21,11 +21,13 @@ WAKE_RETRY_SECS = 3
 class Tv:
     """An LG webOS TV, identified by its MAC. Commands return None on success, else an error message (also logged)."""
 
-    def __init__(self, alias, mac):
+    def __init__(self, alias, mac, app_shortcuts=None):
         # Normalized: it's also part of this TV's keys in the runtime state cache
         self._mac = mac.lower().replace("-", ":")
         # For logs
         self._name = f"{alias} ({self._mac})"
+        # Apps to offer quick launch for (eg as UI buttons), as [{package, name}]
+        self._app_shortcuts = [{'package': app['package'], 'name': app['name']} for app in app_shortcuts or []]
         # Persisted across restarts: the client key the TV gave us when pairing, and its last IP. The last IP is needed
         # because the ARP table may not have it (eg right after WoL, before we talk to the TV)
         self._client_key_cache_key = f"tv_client_key_{self._mac}"
@@ -37,11 +39,12 @@ class Tv:
         self._last_ip = runtime_state_cache_get(self._last_ip_cache_key)
 
     def get_state(self):
-        """Whether we're paired with the TV, and the status of an ongoing/failed pairing."""
+        """Whether we're paired with the TV, the status of an ongoing/failed pairing, and its app shortcuts."""
         return {
             "enrolled": self._client_key is not None,
             "enrolling": self._enrolling,
             "enroll_error": self._enroll_error,
+            "app_shortcuts": self._app_shortcuts,
         }
 
     def enroll(self):
@@ -95,6 +98,11 @@ class Tv:
             log.warning("Can't select TV input '%s': unknown input", input_name)
             return f"Unknown input '{input_name}', expected eg 'hdmi-1'"
         return self._request("ssap://tv/switchInput", {"inputId": f"HDMI_{match[1]}"}, wake_tv=True)
+
+    def launch_app(self, package):
+        """Launch the app `package` (eg 'netflix'; see list_apps), powering on the TV first if it's off. Blocks until
+        done, which can take a while if the TV needs to boot. Fails if the app isn't installed."""
+        return self._request("ssap://system.launcher/launch", {"id": package}, wake_tv=True)
 
     def list_apps(self):
         """Apps installed in the TV, that it can launch. Returns ([{'id', 'title'}...], None), or (None, error)."""
