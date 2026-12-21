@@ -25,6 +25,7 @@ class ZmwTv(ZmwMqttService):
 
         www_path = os.path.join(pathlib.Path(__file__).parent.resolve(), 'www')
         self._public_url_base = www.register_www_dir(www_path)
+        www.serve_url('/ls_tvs', lambda: list(self._tvs))
         www.serve_url('/state', lambda: {alias: tv.get_state() for alias, tv in self._tvs.items()})
         www.serve_url('/enroll/<alias>', lambda alias: self._www_cmd(alias, self.enroll), methods=['PUT'])
         www.serve_url('/power_on/<alias>', lambda alias: self._www_cmd(alias, self.power_on), methods=['PUT'])

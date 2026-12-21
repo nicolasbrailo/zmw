@@ -317,98 +317,32 @@ function speakersByRoom(groupNames, sonos) {
   return extras;
 }
 
-const TV_API = '/ZmwTv';
-
-// The few TV controls the dashboard shows; the TV service's own page has the rest. Each is a PUT on the TV service.
-// Power on uses Wake-on-LAN, so it works even if the service isn't paired with the TV; the rest need pairing.
-const TV_DASH_ACTIONS = [
-  { label: 'On', url: (alias) => `${TV_API}/power_on/${encodeURIComponent(alias)}`, needsPairing: false },
-  { label: 'Off', url: (alias) => `${TV_API}/power_off/${encodeURIComponent(alias)}`, needsPairing: true },
-];
-
-// TVs, by alias. The TV service being down isn't worth a popup: its TVs just aren't shown.
-function useTvs() {
-  const [tvs, setTvs] = React.useState({});
-
-  const refresh = React.useCallback(() => {
+// TV aliases. The TV service being down isn't worth a popup: its TVs just aren't shown.
+function useTvAliases() {
+  const [aliases, setAliases] = React.useState([]);
+  React.useEffect(() => {
     mAjax({
-      url: `${TV_API}/state`,
+      url: '/ZmwTv/ls_tvs',
       type: 'GET',
       dataType: 'JSON',
-      success: (res) => setTvs(res || {}),
+      success: (res) => setAliases(res || []),
       error: () => {},
     });
   }, []);
-
-  React.useEffect(() => refresh(), []);
-
-  // Commands reply with the TV's state plus an error (eg the TV forgot our pairing: it'll show as not paired)
-  const runAction = (alias, action, onDone) => {
-    mJsonPut(action.url(alias), {}, (res) => {
-      if (res.error) {
-        showGlobalError(res.error);
-      }
-      setTvs(prev => ({ ...prev, [alias]: res }));
-      onDone();
-    }, onDone);
-  };
-
-  return { tvs, refresh, runAction };
+  return aliases;
 }
 
-function TvRow(props) {
-  const { alias, tv, room, tvCtl } = props;
-  // Some commands are slow (eg one that powers on the TV first and waits for it to come up)
-  const [busy, setBusy] = React.useState(false);
-  const shortName = (alias.startsWith(room) && alias !== room) ? alias.slice(room.length) : alias;
-  // "Big" reads as a light: say it's a TV, unless the name already does
-  const prettyName = prettyThingName(shortName);
-  const displayName = /tv$/i.test(prettyName) ? prettyName : `${prettyName} TV`;
-  const run = (action) => {
-    setBusy(true);
-    tvCtl.runAction(alias, action, () => setBusy(false));
-  };
-  let subtitle = null;
-  if (busy) subtitle = 'Working...';
-  else if (!tv.enrolled) subtitle = 'Not paired: enroll from the TV page';
-  return (
-    <div className="zl-row zl-spk">
-      <span className="zl-name">
-        <img src={`${TV_API}/favicon.ico`} alt="" />
-        {displayName}{subtitle && <small>{subtitle}</small>}
-      </span>
-      <span style={{ display: 'inline-flex', gap: '4px' }}>
-        {TV_DASH_ACTIONS.map(action => (
-          <button key={action.label} type="button" className="zl-more"
-                  disabled={busy || (action.needsPairing && !tv.enrolled)}
-                  aria-label={`${displayName}: ${action.label}`}
-                  onClick={() => run(action)}>
-            {action.label}
-          </button>
-        ))}
-      </span>
-    </div>
-  );
-}
-
-// Rendered only while its room is open: opening a room is a good moment to pick up changes made elsewhere
-function RoomTvs(props) {
-  React.useEffect(() => props.tvCtl.refresh(), []);
-  return props.aliases.map(alias => (
-    <TvRow key={alias} alias={alias} tv={props.tvCtl.tvs[alias]} room={props.room} tvCtl={props.tvCtl} />));
-}
-
-// {room: <RoomTvs/>} for every room with a TV whose alias starts with the room's name. TVs that match no room aren't
-// shown here; the TV service's page still has them.
-function tvsByRoom(groupNames, tvCtl) {
+// {room: <the TV app, showing the room's TVs as rows of the room>} for every room with a TV whose alias starts with
+// the room's name. TVs that match no room aren't shown here; the TV service's page still has them.
+function tvsByRoom(groupNames, tvAliases) {
   const byRoom = {};
-  for (const alias of Object.keys(tvCtl.tvs).sort()) {
+  for (const alias of [...tvAliases].sort()) {
     const room = groupNames && findGroupFor(alias, groupNames);
     if (room) byRoom[room] = [...(byRoom[room] || []), alias];
   }
   const extras = {};
   for (const [room, aliases] of Object.entries(byRoom)) {
-    extras[room] = <RoomTvs key={room} room={room} aliases={aliases} tvCtl={tvCtl} />;
+    extras[room] = z2mEmbedApp(TvCtrl, TvCtrl.buildProps('/ZmwTv', aliases, room));
   }
   return extras;
 }
@@ -512,6 +446,7 @@ function SonosCtrlSection(props) {
   );
 }
 
+
 // Main Dashboard Component
 function Dashboard(props) {
   const [expandedSection, setExpandedSection] = React.useState(null);
@@ -521,7 +456,7 @@ function Dashboard(props) {
   const groupNames = useLightGroupNames();
   const { groupBadges, otherSensors } = useRoomTemperatures(groupNames);
   const sonos = useSpeakers();
-  const tvCtl = useTvs();
+  const tvAliases = useTvAliases();
 
   React.useEffect(() => {
     mJsonGet('/get_user_defined_links', (links) => setUserLinks(links || []));
@@ -573,7 +508,7 @@ function Dashboard(props) {
     <main>
       <AlertsList />
       <LightsSection groupBadges={groupBadges}
-                     groupExtras={mergeRoomExtras(speakersByRoom(groupNames, sonos), tvsByRoom(groupNames, tvCtl))} />
+                     groupExtras={mergeRoomExtras(speakersByRoom(groupNames, sonos), tvsByRoom(groupNames, tvAliases))} />
       <SensorsSection sensors={otherSensors} />
 
       <section id="zmw_other_services">
