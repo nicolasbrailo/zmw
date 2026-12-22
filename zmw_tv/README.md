@@ -18,7 +18,7 @@ Controls an LG WebOS TV. Service assumes a single TV needs to be controlled.
 
 - `PUT /power_on/<alias>`, `PUT /power_off/<alias>`, `PUT /select_input/<alias>/<input>`, `PUT /launch_app/<alias>/<package>`
 - `GET /ls_tvs` - TV aliases
-- `GET /state` - Pairing state of each TV
+- `GET /state` - Power and pairing state of each TV
 - `PUT /enroll/<alias>` - Pair with the TV
 
 ## MQTT

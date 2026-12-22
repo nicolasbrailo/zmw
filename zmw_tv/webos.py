@@ -6,6 +6,7 @@ with a client key. Later connections register with that key and skip the prompt.
 import contextlib
 import json
 import re
+import socket
 
 import websocket
 
@@ -162,6 +163,16 @@ def _register_msg(client_key=None):
     if client_key is not None:
         payload["client-key"] = client_key
     return {"type": "register", "id": "register_0", "payload": payload}
+
+
+def is_reachable(ip, timeout_secs):
+    """Whether the TV at `ip` accepts connections on its API port, ie whether it's on. An off TV doesn't refuse
+    connections, it doesn't answer at all (not even ARP): when it's off, this takes `timeout_secs`."""
+    try:
+        with socket.create_connection((ip, WEBOS_PORT), timeout=timeout_secs):
+            return True
+    except OSError:
+        return False
 
 
 def pair(ip, timeout_secs):

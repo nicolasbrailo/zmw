@@ -2,6 +2,7 @@
 import os
 import pathlib
 import threading
+from datetime import datetime
 
 from zzmw_lib.service_runner import service_runner
 from zzmw_lib.zmw_mqtt_service import ZmwMqttService
@@ -11,17 +12,24 @@ from tv import Tv
 
 log = build_logger("ZmwTv")
 
+# How often to check whether each TV is on
+POWER_CHECK_SECS = 10
+
 class ZmwTv(ZmwMqttService):
     """ Service to control LG WebOS TVs, each known by an alias """
 
-    def __init__(self, cfg, www, _sched):
-        super().__init__(cfg, svc_topic="zmw_tv", scheduler=_sched)
+    def __init__(self, cfg, www, sched):
+        super().__init__(cfg, svc_topic="zmw_tv", scheduler=sched)
         self._tvs = {}
         for tv_cfg in cfg['tvs']:
             alias = tv_cfg['alias']
             if alias in self._tvs:
                 raise ValueError(f"Duplicate TV alias '{alias}' in config")
             self._tvs[alias] = Tv(alias, tv_cfg['mac'], tv_cfg.get('app_shortcuts'))
+
+        # Keep each TV's power state current, for the UI. First check right away, so the UI knows soon after startup
+        for tv in self._tvs.values():
+            sched.add_job(tv.check_power, 'interval', seconds=POWER_CHECK_SECS, next_run_time=datetime.now())
 
         www_path = os.path.join(pathlib.Path(__file__).parent.resolve(), 'www')
         self._public_url_base = www.register_www_dir(www_path)

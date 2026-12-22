@@ -63,7 +63,7 @@ class TvCtrl extends React.Component {
   }
 
   powerOn(alias) {
-    mFetch(this.tvUrl('power_on', alias), { method: 'PUT' });
+    mJsonPut(this.tvUrl('power_on', alias), {}, (res) => this.onCmdReply(alias, res));
   }
 
   powerOff(alias) {
@@ -103,19 +103,16 @@ class TvCtrl extends React.Component {
     );
   }
 
-  // The TV's main controls: power, and pairing until it's paired. `className` styles the buttons (eg as room pills)
+  // The TV's main controls: power, and pairing until it's paired. `className` styles the buttons (eg as room pills).
+  // Only the power button that makes sense for the TV's power state; both while it's unknown (eg while it boots)
   renderMainButtons(alias, tv, className) {
     const btn = (...args) => this.renderButton(alias, ...args);
+    const onBtn = tv.power !== 'on' && btn('power_on', 'On', () => this.powerOn(alias), className);
     if (!tv.enrolled) {
-      return [
-        btn('power_on', 'On', () => this.powerOn(alias), className),
-        btn('enroll', 'Enroll', () => this.enroll(alias), className, tv.enrolling),
-      ];
+      return [onBtn, btn('enroll', 'Enroll', () => this.enroll(alias), className, tv.enrolling)].filter(Boolean);
     }
-    return [
-      btn('power_on', 'On', () => this.powerOn(alias), className),
-      btn('power_off', 'Off', () => this.powerOff(alias), className),
-    ];
+    const offBtn = tv.power !== 'off' && btn('power_off', 'Off', () => this.powerOff(alias), className);
+    return [onBtn, offBtn].filter(Boolean);
   }
 
   // The rest: inputs and app shortcuts, only once paired

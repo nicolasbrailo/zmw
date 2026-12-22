@@ -7,7 +7,7 @@ from zzmw_lib.logs import build_logger
 from zzmw_lib.runtime_state_cache import runtime_state_cache_get, runtime_state_cache_set
 
 from utils import discover_ip, wake
-from webos import pair, request, WebOsError, WebOsKeyRejected, WebOsUnreachable
+from webos import is_reachable, pair, request, WebOsError, WebOsKeyRejected, WebOsUnreachable
 
 log = build_logger("Tv")
 
@@ -16,6 +16,10 @@ PAIRING_TIMEOUT_SECS = 60
 # After powering on the TV with WoL to send it a command: how long to wait for it to come up, and how often to retry
 WAKE_TIMEOUT_SECS = 45
 WAKE_RETRY_SECS = 3
+# How long a power check waits for the TV to answer. An off TV doesn't answer at all, so then a check takes this long
+POWER_CHECK_TIMEOUT_SECS = 1
+# After powering off the TV, report it as off for this long, while it shuts down (it may still answer meanwhile)
+POWER_OFF_SETTLE_SECS = 20
 
 
 class Tv:
@@ -37,10 +41,16 @@ class Tv:
         self._enrolling = False
         self._enroll_error = None
         self._last_ip = runtime_state_cache_get(self._last_ip_cache_key)
+        # Whether the TV is on: "on", "off" or "unknown" (eg we don't know its IP), as of the last check_power
+        self._checked_power = "unknown"
+        # (power, until): reported instead of _checked_power for a while after a power command, while the TV changes
+        self._power_override = None
 
     def get_state(self):
-        """Whether we're paired with the TV, the status of an ongoing/failed pairing, and its app shortcuts."""
+        """Whether the TV is on, whether we're paired with it, the status of an ongoing/failed pairing, and its app
+        shortcuts."""
         return {
+            "power": self._get_power(),
             "enrolled": self._client_key is not None,
             "enrolling": self._enrolling,
             "enroll_error": self._enroll_error,
@@ -82,13 +92,51 @@ class Tv:
         log.info("Paired with TV %s at %s", self._name, ip)
         return None
 
+    def check_power(self):
+        """Check whether the TV is on, for get_state. Blocks up to POWER_CHECK_TIMEOUT_SECS: call it periodically, in
+        the background."""
+        try:
+            ip = self._find_ip()
+        except WebOsUnreachable:
+            ip = None
+        if ip is None:
+            self._set_checked_power("unknown")
+        else:
+            self._set_checked_power("on" if is_reachable(ip, POWER_CHECK_TIMEOUT_SECS) else "off")
+
+    def _set_checked_power(self, power):
+        with self._lock:
+            self._checked_power = power
+            if power == "on" and self._power_override is not None and self._power_override[0] == "unknown":
+                # It came up after a WoL: no need to wait for the override to expire
+                self._power_override = None
+
+    def _override_power(self, power, secs):
+        with self._lock:
+            self._power_override = (power, time.monotonic() + secs)
+
+    def _get_power(self):
+        with self._lock:
+            if self._power_override is not None and time.monotonic() < self._power_override[1]:
+                return self._power_override[0]
+            return self._checked_power
+
     def power_on(self):
         """Power on the TV via Wake-on-LAN. Fire and forget: there's no confirmation the TV woke up."""
+        self._wake()
+
+    def _wake(self):
+        """Send a WoL to the TV. Until a power check sees it come up (or WAKE_TIMEOUT_SECS go by), its power is
+        unknown: it may be booting, or WoL may not have worked."""
+        self._override_power("unknown", WAKE_TIMEOUT_SECS)
         wake(self._mac)
 
     def power_off(self):
         """Power off the TV."""
-        return self._request("ssap://system/turnOff")
+        error = self._request("ssap://system/turnOff")
+        if error is None:
+            self._override_power("off", POWER_OFF_SETTLE_SECS)
+        return error
 
     def select_input(self, input_name):
         """Switch the TV to `input_name` (eg 'hdmi-1'), powering it on first if it's off. Blocks until done, which can
@@ -147,6 +195,8 @@ class Tv:
         except WebOsError as ex:
             log.warning("Request %s to TV %s failed: %s", uri, self._name, ex)
             return None, str(ex)
+        # It answered, so it's on
+        self._set_checked_power("on")
         return reply, None
 
     def _request_waking_tv(self, key, uri, payload):
@@ -157,7 +207,7 @@ class Tv:
             log.info("TV %s seems off (%s): powering it on, will wait up to %ss for it to come up to send %s",
                      self._name, ex, WAKE_TIMEOUT_SECS, uri)
 
-        wake(self._mac)
+        self._wake()
         deadline = time.monotonic() + WAKE_TIMEOUT_SECS
         while True:
             time.sleep(WAKE_RETRY_SECS)
