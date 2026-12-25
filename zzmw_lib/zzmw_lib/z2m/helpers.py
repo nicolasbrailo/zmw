@@ -7,6 +7,8 @@ def bind_callbacks_to_z2m_actions(obj, prefix, known_things, global_pre_cb=None)
     2. where Button has an action 'On',
     calling bind_actions(obj, "z2m_cbs_", things) will search for a method called `obj.z2m_cbs_Button_On`.
     Every time Button.On is triggered over MQTT, this callback will be invoked.
+    If global_pre_cb is set, it's invoked before every action callback as global_pre_cb(thing_name, action, value);
+    if it returns False, the action callback is skipped.
 
     Returns a tuple with {[methods NOT bound to a thing], [methods bound to a thing]}
     """
@@ -34,7 +36,9 @@ def bind_callbacks_to_z2m_actions(obj, prefix, known_things, global_pre_cb=None)
                         log.debug("Bind %s.%s -> %s%s", thing_name, action_name, prefix, cb_name)
                         if global_pre_cb:
                             def _wrap(*a, thing_name=thing.name, action=action_name, callback=cbs[cb_name], **kw):
-                                global_pre_cb(thing_name, action, *a, **kw)
+                                # The pre-cb may return False to drop this event (eg a duplicate)
+                                if global_pre_cb(thing_name, action, *a, **kw) is False:
+                                    return
                                 callback(*a, **kw)
                             thing.actions[action_name].value.on_change_from_mqtt = _wrap
                         else:

@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import time
 from flask import request
 
 from zzmw_lib.z2m.helpers import bind_callbacks_to_z2m_actions
@@ -9,6 +10,10 @@ from zzmw_lib.logs import build_logger
 from zzmw_lib.z2m.z2mproxy import Z2MProxy
 
 log = build_logger("ButtonActionService")
+
+# A button rejoining the network may resend its last command, and z2m will publish it twice (~200ms apart). Toggle
+# actions would undo themselves, so ignore a repeated value of the same action within this window.
+_BTN_DEBOUNCE_SECS = 1.0
 
 class ButtonActionService(ZmwMqttService):
     """ Helper to implement a service that will enable buttons and scenes (consider scenes like a type of button!)
@@ -35,6 +40,8 @@ class ButtonActionService(ZmwMqttService):
         self._unbound_callbacks = []
         self._bound_callbacks = []
         self._discovered_btn_actions = {}
+        # {'thing_action': (value, monotonic time)} of the last event let through
+        self._last_btn_action = {}
 
         self._z2m = Z2MProxy(cfg, self, scheduler, cb_on_z2m_network_discovery=self._on_z2m_network_discovery)
 
@@ -47,9 +54,19 @@ class ButtonActionService(ZmwMqttService):
 
     def _discover_btn_actions(self, thing_name, action, value):
         log.debug("Trigger %s.%s = %s", thing_name, action, value)
-        if f'{thing_name}_{action}' not in self._discovered_btn_actions:
-            self._discovered_btn_actions[f'{thing_name}_{action}'] = set()
-        self._discovered_btn_actions[f'{thing_name}_{action}'].add(value)
+        key = f'{thing_name}_{action}'
+        if key not in self._discovered_btn_actions:
+            self._discovered_btn_actions[key] = set()
+        self._discovered_btn_actions[key].add(value)
+
+        now = time.monotonic()
+        last = self._last_btn_action.get(key)
+        if last is not None and last[0] == value and now - last[1] < _BTN_DEBOUNCE_SECS:
+            log.info("Ignoring repeated %s.%s = %s, %.0fms after the last one",
+                     thing_name, action, value, (now - last[1]) * 1000)
+            return False
+        self._last_btn_action[key] = (value, now)
+        return True
 
     def get_buttons_state(self):
         """Flask endpoint to get buttons and their binding status"""

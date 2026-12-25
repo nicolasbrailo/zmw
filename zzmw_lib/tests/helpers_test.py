@@ -101,6 +101,33 @@ class TestBindCallbacks(unittest.TestCase):
         self.assertEqual(pre_cb_calls[0][0], 'Oficina')
         self.assertEqual(pre_cb_calls[0][1], 'brightness')
 
+    def test_global_pre_callback_can_drop_event(self):
+        lamp = parse_from_zigbee2mqtt(1, get_a_lamp(), 'zigbee2mqtt')
+        known_things = {'Oficina': lamp}
+
+        # Drop odd brightness values, let the rest through
+        def global_pre_cb(_thing_name, _action, val):
+            return val % 2 == 0
+
+        class CallbackHolder:
+            def __init__(self):
+                self.values = []
+
+            def z2m_cb_Oficina_brightness(self, val):
+                self.values.append(val)
+
+        holder = CallbackHolder()
+        bind_callbacks_to_z2m_actions(holder, 'z2m_cb_', known_things, global_pre_cb=global_pre_cb)
+
+        lamp.on_mqtt_update('topic', json.loads('{"brightness": 100}'))
+        lamp.on_mqtt_update('topic', json.loads('{"brightness": 101}'))
+        lamp.on_mqtt_update('topic', json.loads('{"brightness": 102}'))
+        self.assertEqual(holder.values, [100, 102])
+        # The thing state is still updated, only the callback is skipped
+        lamp.on_mqtt_update('topic', json.loads('{"brightness": 103}'))
+        self.assertEqual(lamp.get('brightness'), 103)
+        self.assertEqual(holder.values, [100, 102])
+
 
 if __name__ == '__main__':
     unittest.main()
