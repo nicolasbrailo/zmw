@@ -13,7 +13,7 @@ log = build_logger("ButtonActionService")
 
 # A button rejoining the network may resend its last command, and z2m will publish it twice (~200ms apart). Toggle
 # actions would undo themselves, so ignore a repeated value of the same action within this window.
-_BTN_DEBOUNCE_SECS = 1.0
+_BTN_DEBOUNCE_SECS = 0.4
 
 class ButtonActionService(ZmwMqttService):
     """ Helper to implement a service that will enable buttons and scenes (consider scenes like a type of button!)
