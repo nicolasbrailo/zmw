@@ -7,7 +7,7 @@ import threading
 from datetime import datetime
 
 from dateutil import parser
-from systemd import journal
+from systemd import id128, journal
 
 from zzmw_lib.logs import build_logger
 
@@ -77,6 +77,8 @@ class JournalMonitor:
         self._journal_stop_event = threading.Event()
         self._monitored_services = set()  # Services currently being monitored by journal thread
         self._journal_restart_timer = None  # Timer for delayed restart
+        self._monitored_remote_services = {} # Units from other hosts
+        self._machine_id = id128.get_machine()
         self._on_error_log_callback = on_error_logged
         self._own_service_name = own_service_name
         self._recover_log_level = {svc.removesuffix('.service') for svc in recover_log_level}
@@ -135,7 +137,21 @@ class JournalMonitor:
                       "Will add it to monitor list, but it probably won't work.", service_name)
 
         self._monitored_services.add(service_name)
+        self._schedule_tail_restart(service_name)
 
+    def monitor_remote_unit(self, hostname, service_name):
+        """
+        Schedule monitoring a remote unit. Its journal must be uploaded with systemd-journal-upload/systemd-journal-remote.
+        Errors will be coming from service "hostname/service_name".
+        """
+        service_name = service_name.removesuffix('.service')
+        services = self._monitored_remote_services.setdefault(hostname, set())
+        if service_name in services:
+            return
+        services.add(service_name)
+        self._schedule_tail_restart(f"{hostname}/{service_name}")
+
+    def _schedule_tail_restart(self, service_name):
         # Cancel any existing pending restart
         if self._journal_restart_timer is not None:
             self._journal_restart_timer.cancel()
@@ -164,6 +180,8 @@ class JournalMonitor:
         self._journal_thread.start()
         log.info("Started journal monitoring for %d services: %s",
                     len(self._monitored_services), ', '.join(self._monitored_services))
+        for hostname, services in self._monitored_remote_services.items():
+            log.info("Started journal monitoring for %s: %s", hostname, ', '.join(services))
 
     def stop(self):
         """
@@ -189,13 +207,14 @@ class JournalMonitor:
     def _monitor_journal_loop(self):
         """Main loop that monitors the systemd journal for errors"""
         try:
-            if len(self._monitored_services) == 0:
+            if len(self._monitored_services) == 0 and len(self._monitored_remote_services) == 0:
                 log.info("No service to monitor yet, journal monitor exiting")
                 return
 
             try:
-                j = journal.Reader()
-                j.this_boot()
+                # flags=0: every journal, including the ones systemd-journal-remote writes for other hosts. No
+                # this_boot(): it would match this host's boot id only; seek_tail() below skips old entries anyway
+                j = journal.Reader(flags=0)
                 # No log_level() filter: INFO lines of recover_log_level services may really be errors (see
                 # effective_priority), so _handle_log filters
             except (OSError, RuntimeError):
@@ -205,10 +224,23 @@ class JournalMonitor:
                 )
                 return
 
-            # Add filters for each service
-            for service_name in self._monitored_services:
-                j.add_match(_SYSTEMD_UNIT=f"{service_name}.service")
-                log.info("Monitoring journal for %s ", service_name)
+            # Add filters for each service: per host, its machine AND one of its units; hosts OR
+            hosts = [(None, self._monitored_services)] + list(self._monitored_remote_services.items())
+            first_group = True
+            for hostname, services in hosts:
+                if not services:
+                    continue
+                if not first_group:
+                    j.add_disjunction()
+                first_group = False
+                if hostname is None:
+                    j.this_machine()
+                else:
+                    j.add_match(_HOSTNAME=hostname)
+                for service_name in services:
+                    j.add_match(_SYSTEMD_UNIT=f"{service_name}.service")
+                    log.info("Monitoring journal for %s", service_name if hostname is None
+                                                           else f"{hostname}/{service_name}")
 
             j.seek_tail()
             j.get_previous()  # Skip to end, only monitor new entries
@@ -232,6 +264,9 @@ class JournalMonitor:
             return
 
         service = entry.get('_SYSTEMD_UNIT', 'unknown').replace('.service', '')
+        machine_id = entry.get('_MACHINE_ID')
+        if machine_id is not None and machine_id != self._machine_id:
+            service = f"{entry.get('_HOSTNAME', 'unknown')}/{service}"
         if service in self._recover_log_level:
             priority = effective_priority(entry)
         else:

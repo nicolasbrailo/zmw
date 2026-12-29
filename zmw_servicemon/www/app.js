@@ -123,9 +123,15 @@ class ServiceMonitor extends React.Component {
     if (!this.state.monitoredSystemdServices) return null;
     if (this.state.monitoredSystemdServices.length === 0) return null;
 
-    const services = this.state.monitoredSystemdServices.slice().sort((a, b) => a.name.localeCompare(b.name));
-    const total = services.length;
-    const running = services.filter(srv => srv.running).length;
+    // Remote units have no state yet: list them after the local ones, by host, out of the summary
+    const all = this.state.monitoredSystemdServices;
+    const local = all.filter(srv => !srv.remote).sort((a, b) => a.name.localeCompare(b.name));
+    const remoteByHost = {};
+    for (const srv of all.filter(srv => srv.remote)) {
+      (remoteByHost[srv.host] = remoteByHost[srv.host] || []).push(srv);
+    }
+    const total = local.length;
+    const running = local.filter(srv => srv.running).length;
     const unhealthy = total - running;
     let statusSummary = `${running} out of ${total} services up and running`;
     if (unhealthy > 0) {
@@ -135,14 +141,26 @@ class ServiceMonitor extends React.Component {
     return <section id="monitored_systemd_services" className="card">
       <h3>Monitored Systemd non-ZMW Services</h3>
         <p>{statusSummary}</p>
-        <div className="card-grid">
+        {this.renderSystemdServiceCards(local)}
+        {Object.entries(remoteByHost).map(([host, services]) => (
+          <React.Fragment key={host}>
+            <hr/>
+            <h3>Remote services for {host}</h3>
+            {this.renderSystemdServiceCards(services)}
+          </React.Fragment>
+        ))}
+      </section>
+  }
+
+  renderSystemdServiceCards(services) {
+    return <div className="card-grid">
         {services.map((srv) => (
           <div key={srv.name} className="card">
             <h4>
-              <strong>{srv.name}</strong>
+              <strong>{srv.remote ? srv.name.slice(srv.host.length + 1) : srv.name}</strong>
             </h4>
 
-            <div className={srv.running ? 'text-small text-ok' : 'text-small text-error'}>
+            <div className={srv.remote ? 'text-small' : (srv.running ? 'text-small text-ok' : 'text-small text-error')}>
               {srv.status}
             </div>
 
@@ -153,7 +171,6 @@ class ServiceMonitor extends React.Component {
           </div>
         ))}
         </div>
-      </section>
   }
 
   renderSystemdStatus() {

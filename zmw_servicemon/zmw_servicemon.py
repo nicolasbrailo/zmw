@@ -53,6 +53,13 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
             log.info("Adding configured systemd service '%s' to journal monitor", service_name)
             self._journal_monitor.monitor_unit(service_name)
 
+        # Units of other hosts, whose journals are uploaded here with systemd-journal-remote
+        self._remote_units = cfg.get('remote_units', {})
+        for hostname, service_names in self._remote_units.items():
+            for service_name in service_names:
+                log.info("Adding remote unit '%s/%s' to journal monitor", hostname, service_name)
+                self._journal_monitor.monitor_remote_unit(hostname, service_name)
+
         super().__init__(cfg, sched)
 
         www.register_www_dir(os.path.join(pathlib.Path(__file__).parent.resolve(), 'www'))
@@ -117,6 +124,16 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
                 'running': is_running,
                 'status': result.stdout.strip()
             })
+        # We can't systemctl other hosts: list remote units without a state, after the local ones
+        for hostname, service_names in self._remote_units.items():
+            for service_name in service_names:
+                services.append({
+                    'name': f"{hostname}/{service_name}",
+                    'remote': True,
+                    'host': hostname,
+                    'running': None,
+                    'status': 'remote',
+                })
         return json.dumps(services)
 
     def systemd_logs(self):
@@ -126,13 +143,21 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
             return abort(400, description="Missing 'service' parameter")
 
         # Validate service name is in our monitored list for security
-        if service_name not in self._systemd_services:
+        remote_units = {f"{hostname}/{unit}": (hostname, unit)
+                        for hostname, units in self._remote_units.items() for unit in units}
+        if service_name in self._systemd_services:
+            journal_filter = ['-u', f'{service_name}.service']
+        elif service_name in remote_units:
+            # Remote units are in the journals systemd-journal-remote writes here: -m merges them in
+            hostname, unit = remote_units[service_name]
+            journal_filter = ['-m', f'_HOSTNAME={hostname}', '-u', f'{unit}.service']
+        else:
             return abort(403, description=f"Service '{service_name}' is not in the monitored list")
 
         num_lines = request.args.get('n', '200')
 
         result = subprocess.run(
-            ['journalctl', '-u', f'{service_name}.service', '-n', num_lines, '--no-pager', '-r'],
+            ['journalctl', *journal_filter, '-n', num_lines, '--no-pager', '-r'],
             capture_output=True, text=True, check=False
         )
         conv = Ansi2HTMLConverter(inline=True, scheme='ansi2html')

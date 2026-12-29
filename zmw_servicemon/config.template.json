@@ -1,4 +1,7 @@
 {
+  "COMMENT": "Better give this service a fixed port, it's useful to know where to find it",
+  "http_port": 4200,
+
   "error_history_len": 100,
   "rate_limit_window_mins": 5,
 
@@ -8,8 +11,15 @@
   "COMMENT": "journald stores stdout/stderr lines as INFO: for these services (eg docker compose stacks), read the level from the text instead",
   "recover_log_level": [],
 
-  "COMMENT": "Better give this service a fixed port, it's useful to know where to find it",
-  "http_port": 4200,
+  "COMMENT": "Remote units, as {hostname: [unit]}; hostname is their journal _HOSTNAME. Must be sync'd with systemd-journal-upload there, systemd-journal-remote here. Logs will show from 'hostname/unit'",
+  "remote_units": {
+    "10.0.0.11": ["foo", "bar"]
+  },
+
+  "systemd_services": ["GitToDo", "zigbee2mqtt", "nannygodmin", "matter2mqtt",
+                       "immich", "jellyfin", "pihole", "miaunifi", "unifi", "caddy", "mqtt_baticasa", "mqtt_homeboard",
+                       "photos_backup", "immich_folder_album_creator", "run_backup",
+                       "beszel", "beszel-agent"],
 
   "JSON IS": "SILLY"
 }

@@ -1,4 +1,7 @@
+import uuid
+
 import pytest
+from systemd import id128
 
 from journal_monitor import JournalMonitor, effective_priority
 
@@ -32,6 +35,21 @@ def test_real_levels_kept_for_other_services():
     mon._handle_log(stdout_entry('just info', priority=6, unit='zmw_lights.service'))
     assert [(e['service'], e['priority']) for e in mon.get_recent_errors()] == [('zmw_lights', 3)]
     assert len(alerts) == 1
+
+
+def test_remote_entries_named_by_host():
+    mon, alerts = monitor(['nas/pihole'])
+    other_machine = {'_MACHINE_ID': uuid.UUID(int=1), '_HOSTNAME': 'nas'}
+    mon._handle_log({**stdout_entry('boom', priority=3, unit='pcloud_docs_sync.service'), **other_machine})
+    mon._handle_log({**stdout_entry('2026-12-16 11:37:21,438 ERROR boom', unit='pihole.service'), **other_machine})
+    assert [e['service'] for e in alerts] == ['nas/pcloud_docs_sync', 'nas/pihole']
+
+
+def test_local_entries_keep_plain_names():
+    mon, alerts = monitor([])
+    mon._handle_log({**stdout_entry('boom', priority=3, unit='zmw_lights.service'),
+                     '_MACHINE_ID': id128.get_machine(), '_HOSTNAME': 'bati'})
+    assert [e['service'] for e in alerts] == ['zmw_lights']
 
 
 @pytest.mark.parametrize('message,expected', [
