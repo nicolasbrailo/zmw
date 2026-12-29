@@ -15,9 +15,20 @@ from zzmw_lib.zmw_mqtt_mon import ZmwMqttServiceMonitor
 from zzmw_lib.service_runner import service_runner
 from zzmw_lib.logs import build_logger
 
-from journal_monitor import JournalMonitor
+from journal_monitor import JournalMonitor, get_last_runs
 
 log = build_logger("ZmwServicemon")
+
+
+def _timer_status(name, last_run):
+    """ A timer is healthy if its last run succeeded or is still running; unknown if the journal has no run """
+    return {
+        'name': name,
+        'timer': True,
+        'last_run': last_run,
+        'running': None if last_run is None else last_run['result'] in ('success', 'running'),
+        'status': 'timer',
+    }
 
 
 class ZmwServicemon(ZmwMqttServiceMonitor):
@@ -33,8 +44,10 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
             recover_log_level=cfg.get('recover_log_level', []),
         )
 
-        # Store list of systemd services to monitor from config
-        self._systemd_services = cfg.get('systemd_services', [])
+        # Store list of systemd services to monitor from config. A unit listed as foo.timer is monitored as
+        # foo.service, and shown with its last run instead of its state
+        self._systemd_services = [svc.removesuffix('.timer') for svc in cfg.get('systemd_services', [])]
+        self._timers = {svc.removesuffix('.timer') for svc in cfg.get('systemd_services', []) if svc.endswith('.timer')}
 
         # Services whose errors are still captured and shown in www, but never sent over SMS
         self._telegram_ignore_services = {
@@ -54,7 +67,11 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
             self._journal_monitor.monitor_unit(service_name)
 
         # Units of other hosts, whose journals are uploaded here with systemd-journal-remote
-        self._remote_units = cfg.get('remote_units', {})
+        self._remote_units = {hostname: [unit.removesuffix('.timer') for unit in units]
+                              for hostname, units in cfg.get('remote_units', {}).items()}
+        self._timers |= {f"{hostname}/{unit.removesuffix('.timer')}"
+                         for hostname, units in cfg.get('remote_units', {}).items()
+                         for unit in units if unit.endswith('.timer')}
         for hostname, service_names in self._remote_units.items():
             for service_name in service_names:
                 log.info("Adding remote unit '%s/%s' to journal monitor", hostname, service_name)
@@ -111,9 +128,17 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
         return conv.convert(syslogcmd.stdout, full=False)
 
     def systemd_services_status(self):
-        """Get status of configured systemd services."""
+        """Get status of configured systemd services. Timers get their last run from the journal instead."""
+        timer_units = [(None, svc) for svc in self._systemd_services if svc in self._timers]
+        timer_units += [(hostname, svc) for hostname, svcs in self._remote_units.items() for svc in svcs
+                        if f"{hostname}/{svc}" in self._timers]
+        last_runs = get_last_runs(timer_units) if timer_units else {}
+
         services = []
         for service_name in self._systemd_services:
+            if service_name in self._timers:
+                services.append(_timer_status(service_name, last_runs[(None, service_name)]))
+                continue
             result = subprocess.run(
                 ['systemctl', 'is-active', f'{service_name}.service'],
                 capture_output=True, text=True, check=False
@@ -124,16 +149,15 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
                 'running': is_running,
                 'status': result.stdout.strip()
             })
-        # We can't systemctl other hosts: list remote units without a state, after the local ones
+        # We can't systemctl other hosts: list remote units without a state (except timers), after the local ones
         for hostname, service_names in self._remote_units.items():
             for service_name in service_names:
-                services.append({
-                    'name': f"{hostname}/{service_name}",
-                    'remote': True,
-                    'host': hostname,
-                    'running': None,
-                    'status': 'remote',
-                })
+                name = f"{hostname}/{service_name}"
+                if name in self._timers:
+                    srv = _timer_status(name, last_runs[(hostname, service_name)])
+                else:
+                    srv = {'name': name, 'running': None, 'status': 'remote'}
+                services.append({**srv, 'remote': True, 'host': hostname})
         return json.dumps(services)
 
     def systemd_logs(self):

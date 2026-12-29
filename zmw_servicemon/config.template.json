@@ -11,14 +11,15 @@
   "COMMENT": "journald stores stdout/stderr lines as INFO: for these services (eg docker compose stacks), read the level from the text instead",
   "recover_log_level": [],
 
-  "COMMENT": "Remote units, as {hostname: [unit]}; hostname is their journal _HOSTNAME. Must be sync'd with systemd-journal-upload there, systemd-journal-remote here. Logs will show from 'hostname/unit'",
+  "COMMENT": "Remote units, as {hostname: [unit]}; hostname is their journal _HOSTNAME (not the IP in the remote journal's file name). Must be sync'd with systemd-journal-upload there, systemd-journal-remote here. Logs will show from 'hostname/unit'. List timer-run services as foo.timer, like systemd_services",
   "remote_units": {
-    "10.0.0.11": ["foo", "bar"]
+    "nas": ["foo", "bar.timer"]
   },
 
+  "COMMENT": "List timer-run services as foo.timer: foo.service is monitored, and shown with its last run (from the journal) instead of its state",
   "systemd_services": ["GitToDo", "zigbee2mqtt", "nannygodmin", "matter2mqtt",
                        "immich", "jellyfin", "pihole", "miaunifi", "unifi", "caddy", "mqtt_baticasa", "mqtt_homeboard",
-                       "photos_backup", "immich_folder_album_creator", "run_backup",
+                       "photos_backup.timer", "immich_folder_album_creator.timer", "run_backup.timer",
                        "beszel", "beszel-agent"],
 
   "JSON IS": "SILLY"

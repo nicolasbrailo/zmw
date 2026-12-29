@@ -3,6 +3,22 @@ function _formatDate(timestamp) {
   return `${d.getDate()}/${d.getMonth()+1} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`;
 }
 
+function _timeAgo(timestamp) {
+  const mins = Math.round((Date.now() - new Date(timestamp)) / 60000);
+  if (mins < 60) return `${mins}m ago`;
+  if (mins < 48 * 60) return `${Math.round(mins / 60)}h ago`;
+  return `${Math.round(mins / 60 / 24)} days ago`;
+}
+
+// lastRun is {time, result} (result: success, running, or why it failed), or null if the journal has no run
+function timerStatus(lastRun) {
+  if (!lastRun) return 'Timer - no run in the journal';
+  const when = `${_formatDate(lastRun.time)} (${_timeAgo(lastRun.time)})`;
+  if (lastRun.result === 'running') return `Timer - running since ${when}`;
+  if (lastRun.result === 'success') return `Timer - last run ${when}`;
+  return `Timer - failed ${when}: ${lastRun.result}`;
+}
+
 class ServiceMonitor extends React.Component {
   static buildProps() {
     return {
@@ -132,7 +148,8 @@ class ServiceMonitor extends React.Component {
     }
     const total = local.length;
     const running = local.filter(srv => srv.running).length;
-    const unhealthy = total - running;
+    // A timer with no run in the journal isn't known to be unhealthy
+    const unhealthy = local.filter(srv => srv.running === false).length;
     let statusSummary = `${running} out of ${total} services up and running`;
     if (unhealthy > 0) {
       statusSummary += `, ${unhealthy} service${unhealthy > 1 ? 's' : ''} unhealthy`;
@@ -160,8 +177,8 @@ class ServiceMonitor extends React.Component {
               <strong>{srv.remote ? srv.name.slice(srv.host.length + 1) : srv.name}</strong>
             </h4>
 
-            <div className={srv.remote ? 'text-small' : (srv.running ? 'text-small text-ok' : 'text-small text-error')}>
-              {srv.status}
+            <div className={srv.running === null ? 'text-small' : (srv.running ? 'text-small text-ok' : 'text-small text-error')}>
+              {srv.timer ? timerStatus(srv.last_run) : srv.status}
             </div>
 
             <a href={`/systemd_logs?service=${encodeURIComponent(srv.name)}`} target="_blank" rel="noopener noreferrer"
