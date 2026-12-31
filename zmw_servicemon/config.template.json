@@ -19,6 +19,9 @@
     "nas": ["foo", "bar.timer"]
   },
 
+  "COMMENT": "Beszel hub, for the stats of the machines it monitors (null to disable). The hub must run with AUTO_LOGIN, servicemon doesn't log in",
+  "beszel_url": "http://10.0.0.10:8090",
+
   "COMMENT": "List timer-run services as foo.timer: foo.service is monitored, and shown with its last run (from the journal) instead of its state",
   "systemd_services": ["GitToDo", "zigbee2mqtt", "nannygodmin", "matter2mqtt",
                        "immich", "jellyfin", "pihole", "miaunifi", "unifi", "caddy", "mqtt_baticasa", "mqtt_homeboard",

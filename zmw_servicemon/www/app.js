@@ -19,6 +19,23 @@ function timerStatus(lastRun) {
   return `Timer - failed ${when}: ${lastRun.result}`;
 }
 
+function _formatBytesPerSec(bytes) {
+  if (bytes < 1024) return `${bytes} B/s`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB/s`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB/s`;
+}
+
+function _formatUptime(secs) {
+  const hours = Math.floor(secs / 3600);
+  if (hours < 48) return `${hours}h`;
+  return `${Math.floor(hours / 24)} days`;
+}
+
+// Usage over 90% is critical, like Beszel's default
+function _pctCell(pct) {
+  return <span className={pct >= 90 ? 'text-error' : ''}>{Math.round(pct)}%</span>;
+}
+
 class ServiceMonitor extends React.Component {
   static buildProps() {
     return {
@@ -32,6 +49,7 @@ class ServiceMonitor extends React.Component {
       services: null,
       systemdServicesStdout: null,
       monitoredSystemdServices: null,
+      homelab: null,
       uptimeStdout: null,
       recentErrors: null,
     };
@@ -50,6 +68,9 @@ class ServiceMonitor extends React.Component {
     });
     mJsonGet('/systemd_services_status', (data) => {
       this.setState({ monitoredSystemdServices: data });
+    });
+    mJsonGet('/homelab', (data) => {
+      this.setState({ homelab: data });
     });
     mTextGet('/systemd_status',
       (stdout) => { this.setState({ systemdServicesStdout: stdout }); });
@@ -190,6 +211,97 @@ class ServiceMonitor extends React.Component {
         </div>
   }
 
+  renderHomelab() {
+    if (!this.state.homelab) return null;
+    if (this.state.homelab.error) {
+      return <section id="homelab" className="card">
+        <h3>Homelab</h3>
+        <p className="text-error">{this.state.homelab.error}</p>
+      </section>;
+    }
+    const systems = this.state.homelab.systems;
+    if (systems.length === 0) return null;
+
+    const problems = systems.flatMap(sys => [
+      ...(sys.failed_units || []).map(unit => `${sys.name}: unit ${unit} failed`),
+      ...(sys.unhealthy_pools || []).map(pool => `${sys.name}: pool ${pool.name} is ${pool.health}` +
+                                         (pool.bad_devices.length ? `, bad devices: ${pool.bad_devices.join(', ')}` : '')),
+      ...(sys.unhealthy_containers || []).map(name => `${sys.name}: container ${name} is unhealthy`),
+    ]);
+    return <section id="homelab" className="card">
+      <h3>Homelab</h3>
+      <table className="plain-table">
+        <thead>
+          <tr>
+            <th>System</th><th>Memory</th><th>Disk</th><th>SMART</th><th>Load Avg</th><th>Net</th><th>Temp</th>
+            <th>Services</th><th>Updates</th><th>Uptime</th>
+          </tr>
+        </thead>
+        <tbody>
+          {systems.map(sys => this.renderHomelabSystem(sys, this.state.homelab.hub_url))}
+        </tbody>
+      </table>
+      {problems.length > 0 && (
+        <div>
+          <p className="text-error">Problems:</p>
+          <ul>{problems.map(problem => <li key={problem}>{problem}</li>)}</ul>
+        </div>
+      )}
+    </section>;
+  }
+
+  renderHomelabSystem(sys, hubUrl) {
+    const name = <a href={`${hubUrl}/system/${sys.id}`} target="_blank" rel="noopener noreferrer">{sys.name}</a>;
+    if (sys.status !== 'up') {
+      // Beszel's timestamps are "YYYY-MM-DD HH:mm:ss.sssZ"
+      const updated = sys.updated.replace(' ', 'T');
+      return <tr key={sys.name}>
+        <td>{name}</td>
+        <td colSpan={9} className="text-error">{sys.status}, last report {_formatDate(updated)} ({_timeAgo(updated)})</td>
+      </tr>;
+    }
+
+    const load = sys.load_avg || [];
+    // A load over 90% of the threads is critical, like Beszel's default
+    const loadCrit = sys.threads && Math.max(...load) / sys.threads >= 0.9;
+    const [numServices, numFailed] = sys.services || [];
+    const [numUpdates, numSecurity] = sys.updates || [];
+    const badDisks = sys.disks.filter(disk => disk.state !== 'PASSED');
+    const diskTemps = sys.disks.map(disk => disk.temp).filter(temp => temp);
+    return <tr key={sys.name}>
+      <td className="text-ok">{name}</td>
+      <td>{sys.mem_pct != null && _pctCell(sys.mem_pct)}</td>
+      <td>
+        {sys.disk_pct != null && <div className="text-small">Root: {_pctCell(sys.disk_pct)}</div>}
+        {Object.entries(sys.extra_fs_pct).map(([fs, pct]) => (
+          <div key={fs} className="text-small">{fs}: {_pctCell(pct)}</div>
+        ))}
+      </td>
+      <td>
+        {sys.disks.length > 0 && badDisks.length === 0 && (
+          <div className="text-small">
+            {sys.disks.length} OK{diskTemps.length > 0 && `, max ${Math.max(...diskTemps)}°C`}
+          </div>
+        )}
+        {badDisks.map(disk => (
+          <div key={disk.name} className="text-small text-error">{disk.name} ({disk.model}): {disk.state || 'unknown'}</div>
+        ))}
+      </td>
+      <td className={loadCrit ? 'text-error' : ''}>{load.map(la => la.toFixed(2)).join(' ')}</td>
+      <td>{sys.net_bytes_per_sec != null && _formatBytesPerSec(sys.net_bytes_per_sec)}</td>
+      <td>{sys.temp ? `${Math.round(sys.temp)}°C` : ''}</td>
+      <td>
+        {numServices}
+        {numFailed > 0 && <span className="text-error">, {numFailed} failed</span>}
+      </td>
+      <td>
+        {numUpdates || ''}
+        {numSecurity > 0 && <span className="text-error"> ({numSecurity} security)</span>}
+      </td>
+      <td>{sys.uptime_secs != null && _formatUptime(sys.uptime_secs)}</td>
+    </tr>;
+  }
+
   renderSystemdStatus() {
     let statusSummary = null;
     if (this.state.systemdServicesStdout) {
@@ -287,8 +399,9 @@ class ServiceMonitor extends React.Component {
     return (
       <div id="ServiceMonitorContainer">
         {this.renderServices()}
-        {this.renderMonitoredSystemdServices()}
         {this.renderSystemdStatus()}
+        {this.renderMonitoredSystemdServices()}
+        {this.renderHomelab()}
         {this.renderRecentErrors()}
       </div>
     );

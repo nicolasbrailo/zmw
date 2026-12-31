@@ -4,6 +4,7 @@ import pathlib
 import os
 import json
 import subprocess
+import urllib.error
 import threading
 from collections import deque
 from datetime import datetime, timedelta
@@ -15,6 +16,7 @@ from zzmw_lib.zmw_mqtt_mon import ZmwMqttServiceMonitor
 from zzmw_lib.service_runner import service_runner
 from zzmw_lib.logs import build_logger
 
+import beszel
 from error_log import ErrorLog
 from journal_tail import JournalTail
 from log_level import LogLevels
@@ -88,6 +90,9 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
                 self._journal_tail.monitor_remote_unit(hostname, service_name)
                 self._restart_loops.monitor_remote_unit(hostname, service_name)
 
+        # Beszel hub, for the hardware of the machines it monitors (None to disable)
+        self._beszel_url = cfg['beszel_url']
+
         super().__init__(cfg, sched)
 
         www.register_www_dir(os.path.join(pathlib.Path(__file__).parent.resolve(), 'www'))
@@ -96,6 +101,7 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
         www.serve_url('/systemd_status', self.systemd_status)
         www.serve_url('/systemd_services_status', self.systemd_services_status)
         www.serve_url('/systemd_logs', self.systemd_logs)
+        www.serve_url('/homelab', self.homelab)
         www.serve_url('/recent_errors', lambda: json.dumps(self._error_log.get_recent(), default=str))
         www.serve_url('/recent_errors_clear', self._error_log.clear)
         def _log_error():
@@ -170,6 +176,16 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
                     srv = {'name': name, 'running': None, 'status': 'remote'}
                 services.append({**srv, 'remote': True, 'host': hostname})
         return json.dumps(services)
+
+    def homelab(self):
+        """Machines Beszel monitors, with their stats and failed units."""
+        if self._beszel_url is None:
+            return json.dumps({'systems': []})
+        try:
+            return json.dumps({'hub_url': self._beszel_url, 'systems': beszel.get_systems(self._beszel_url)})
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as ex:
+            log.warning("Can't read Beszel hub at %s: %s", self._beszel_url, ex)
+            return json.dumps({'error': f"Can't read Beszel hub at {self._beszel_url}: {ex}"})
 
     def systemd_logs(self):
         """Get journalctl logs for a specific service."""
