@@ -15,7 +15,10 @@ from zzmw_lib.zmw_mqtt_mon import ZmwMqttServiceMonitor
 from zzmw_lib.service_runner import service_runner
 from zzmw_lib.logs import build_logger
 
-from journal_monitor import JournalMonitor, get_last_runs
+from error_log import ErrorLog
+from journal_tail import JournalTail
+from log_level import LogLevels
+from systemd_runs import get_last_runs
 
 log = build_logger("ZmwServicemon")
 
@@ -35,14 +38,15 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
     """ Monitor other z2m2w services running on this host """
 
     def __init__(self, cfg, www, sched):
-        # Initialize journal monitor (exclude own service to prevent error loops)
-        self._journal_monitor = JournalMonitor(
+        # Errors in the journal of monitored services (own service's are kept, not reported, to prevent error loops)
+        self._error_log = ErrorLog(
             max_errors=cfg['error_history_len'],
             rate_limit_window_mins=cfg['rate_limit_window_mins'],
             on_error_logged=self._on_service_logged_err,
             own_service_name="zmw_servicemon",
-            recover_log_level=cfg.get('recover_log_level', []),
+            log_levels=LogLevels(cfg.get('recover_log_level', [])),
         )
+        self._journal_tail = JournalTail(on_entry=self._error_log.handle)
 
         # Store list of systemd services to monitor from config. A unit listed as foo.timer is monitored as
         # foo.service, and shown with its last run instead of its state
@@ -64,7 +68,7 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
         # Add configured systemd services to journal monitor
         for service_name in self._systemd_services:
             log.info("Adding configured systemd service '%s' to journal monitor", service_name)
-            self._journal_monitor.monitor_unit(service_name)
+            self._journal_tail.monitor_unit(service_name)
 
         # Units of other hosts, whose journals are uploaded here with systemd-journal-remote
         self._remote_units = {hostname: [unit.removesuffix('.timer') for unit in units]
@@ -75,7 +79,7 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
         for hostname, service_names in self._remote_units.items():
             for service_name in service_names:
                 log.info("Adding remote unit '%s/%s' to journal monitor", hostname, service_name)
-                self._journal_monitor.monitor_remote_unit(hostname, service_name)
+                self._journal_tail.monitor_remote_unit(hostname, service_name)
 
         super().__init__(cfg, sched)
 
@@ -85,8 +89,8 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
         www.serve_url('/systemd_status', self.systemd_status)
         www.serve_url('/systemd_services_status', self.systemd_services_status)
         www.serve_url('/systemd_logs', self.systemd_logs)
-        www.serve_url('/recent_errors', lambda: json.dumps(self._journal_monitor.get_recent_errors(), default=str))
-        www.serve_url('/recent_errors_clear', self._journal_monitor.clear_recent_errors)
+        www.serve_url('/recent_errors', lambda: json.dumps(self._error_log.get_recent(), default=str))
+        www.serve_url('/recent_errors_clear', self._error_log.clear)
         def _log_error():
             log.error("Hola!")
             try:
@@ -202,7 +206,7 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
         """ Called by ZmwMqttServiceMonitor when a new service is discovered. Not guaranteed that service is alive. """
         journal_name = svc_meta.get('systemd_name', svc_name)
         log.info("New service '%s' with journal '%s' discovered", svc_name, journal_name)
-        self._journal_monitor.monitor_unit(journal_name)
+        self._journal_tail.monitor_unit(journal_name)
 
     def _on_service_logged_err(self, err):
         if err.get('service') in self._telegram_ignore_services:
@@ -252,7 +256,8 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
             if self._error_timer is not None:
                 self._error_timer.cancel()
                 self._error_timer = None
-        self._journal_monitor.stop()
+        self._journal_tail.stop()
+        self._error_log.stop()
         super().stop()
 
 service_runner(ZmwServicemon)
