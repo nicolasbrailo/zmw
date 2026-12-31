@@ -5,6 +5,9 @@
   "error_history_len": 100,
   "rate_limit_window_mins": 5,
 
+  "COMMENT": "A unit systemd restarts automatically (Restart=) at least `restarts` times within `window_mins` is crash-looping: alerted on (SMS, svc_alerts) when it starts, and when it goes a whole window without one",
+  "restart_loop": {"restarts": 5, "window_mins": 30},
+
   "COMMENT": "Errors from these services are still shown in the error log, but not sent over SMS",
   "telegram_ignore_services": [],
 

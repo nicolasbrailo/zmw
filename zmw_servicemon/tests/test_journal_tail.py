@@ -18,3 +18,11 @@ def test_local_entries_keep_plain_names():
 
 def test_entries_without_machine_are_local():
     assert entry_service_name({'_SYSTEMD_UNIT': 'zmw_lights.service'}, THIS_MACHINE) == 'zmw_lights'
+
+
+def test_systemd_messages_named_after_their_unit():
+    entry = {'_SYSTEMD_UNIT': 'init.scope', 'UNIT': 'zigbee2mqtt.service', '_MACHINE_ID': THIS_MACHINE}
+    assert entry_service_name(entry, THIS_MACHINE) == 'zigbee2mqtt'
+    remote = {'_SYSTEMD_UNIT': 'init.scope', 'UNIT': 'pihole.service', '_MACHINE_ID': uuid.UUID(int=1),
+              '_HOSTNAME': 'nas'}
+    assert entry_service_name(remote, THIS_MACHINE) == 'nas/pihole'

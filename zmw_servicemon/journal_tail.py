@@ -3,6 +3,7 @@ import os
 import signal
 import subprocess
 import threading
+from datetime import datetime, timedelta
 
 from systemd import id128, journal
 
@@ -17,8 +18,12 @@ def _systemd_svc_exists(service_name):
 
 def entry_service_name(entry, machine_id):
     """Name of the unit that logged a journal entry: "foo" for this host's foo.service, "hostname/foo" for a remote
-    host's (machine_id is this host's)"""
-    service = entry.get('_SYSTEMD_UNIT', 'unknown').replace('.service', '')
+    host's (machine_id is this host's). systemd's own messages about a unit (from init.scope, with the unit in UNIT=)
+    are named after that unit"""
+    unit = entry.get('_SYSTEMD_UNIT', 'unknown')
+    if unit == 'init.scope' and 'UNIT' in entry:
+        unit = entry['UNIT']
+    service = unit.replace('.service', '')
     entry_machine_id = entry.get('_MACHINE_ID')
     if entry_machine_id is not None and entry_machine_id != machine_id:
         service = f"{entry.get('_HOSTNAME', 'unknown')}/{service}"
@@ -28,8 +33,17 @@ class JournalTail:
     """Follows the journal of the units it's asked to monitor, calling on_entry(service, entry) for each new entry,
     with service named as entry_service_name does"""
 
-    def __init__(self, on_entry):
+    def __init__(self, on_entry, unit_events=(), replay_mins=0):
+        """
+        Args:
+            unit_events: MESSAGE_IDs (uuid.UUID). If set, follow what systemd logs about the units with one of these
+                         (eg "Scheduled restart job"), instead of what the units log themselves.
+            replay_mins: Start this many minutes back, instead of at the end of the journal. Every restart of the tail
+                         (eg after adding a unit) replays them again, so on_entry must ignore entries it already saw.
+        """
         self._on_entry = on_entry
+        self._unit_events = unit_events
+        self._replay_mins = replay_mins
         self._journal_thread = None
         self._journal_stop_event = threading.Event()
         self._monitored_services = set()  # Services currently being monitored by journal thread
@@ -137,7 +151,8 @@ class JournalTail:
                 )
                 return
 
-            # Add filters for each service: per host, its machine AND one of its units; hosts OR
+            # Add filters for each service: per host, its machine AND one of its units; hosts OR. For unit_events,
+            # the unit is the one systemd (init.scope) logs about, in UNIT=
             hosts = [(None, self._monitored_services)] + list(self._monitored_remote_services.items())
             first_group = True
             for hostname, services in hosts:
@@ -150,13 +165,26 @@ class JournalTail:
                     j.this_machine()
                 else:
                     j.add_match(_HOSTNAME=hostname)
+                if self._unit_events:
+                    j.add_match(_SYSTEMD_UNIT='init.scope')
+                    for msg_id in self._unit_events:
+                        j.add_match(MESSAGE_ID=msg_id.hex)
                 for service_name in services:
-                    j.add_match(_SYSTEMD_UNIT=f"{service_name}.service")
+                    if self._unit_events:
+                        j.add_match(UNIT=f"{service_name}.service")
+                    else:
+                        j.add_match(_SYSTEMD_UNIT=f"{service_name}.service")
                     log.info("Monitoring journal for %s", service_name if hostname is None
                                                            else f"{hostname}/{service_name}")
 
-            j.seek_tail()
-            j.get_previous()  # Skip to end, only monitor new entries
+            if self._replay_mins:
+                j.seek_realtime(datetime.now() - timedelta(minutes=self._replay_mins))
+                # Already in the journal: wait() below only wakes up for new entries
+                for entry in j:
+                    self._on_entry(entry_service_name(entry, self._machine_id), entry)
+            else:
+                j.seek_tail()
+                j.get_previous()  # Skip to end, only monitor new entries
 
             log.info("Now monitoring Journal")
             # Use wait() with timeout to allow checking stop event

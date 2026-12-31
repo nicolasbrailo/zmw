@@ -18,6 +18,7 @@ from zzmw_lib.logs import build_logger
 from error_log import ErrorLog
 from journal_tail import JournalTail
 from log_level import LogLevels
+from restart_loop_detector import RestartLoopDetector
 from systemd_runs import get_last_runs
 
 log = build_logger("ZmwServicemon")
@@ -47,6 +48,10 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
             log_levels=LogLevels(cfg.get('recover_log_level', [])),
         )
         self._journal_tail = JournalTail(on_entry=self._error_log.handle)
+        # Units that systemd keeps restarting. Apart from the error log: a loop's errors can get it rate limited
+        self._restart_loops = RestartLoopDetector(restarts=cfg['restart_loop']['restarts'],
+                                                  window_mins=cfg['restart_loop']['window_mins'],
+                                                  on_loop=self._on_restart_loop)
 
         # Store list of systemd services to monitor from config. A unit listed as foo.timer is monitored as
         # foo.service, and shown with its last run instead of its state
@@ -69,6 +74,7 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
         for service_name in self._systemd_services:
             log.info("Adding configured systemd service '%s' to journal monitor", service_name)
             self._journal_tail.monitor_unit(service_name)
+            self._restart_loops.monitor_unit(service_name)
 
         # Units of other hosts, whose journals are uploaded here with systemd-journal-remote
         self._remote_units = {hostname: [unit.removesuffix('.timer') for unit in units]
@@ -80,6 +86,7 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
             for service_name in service_names:
                 log.info("Adding remote unit '%s/%s' to journal monitor", hostname, service_name)
                 self._journal_tail.monitor_remote_unit(hostname, service_name)
+                self._restart_loops.monitor_remote_unit(hostname, service_name)
 
         super().__init__(cfg, sched)
 
@@ -117,7 +124,7 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
         for svc_name, svc_meta in self.get_known_services().items():
             if self._is_stale(svc_meta.get('last_seen')):
                 alerts.append(f"{svc_name} seems down")
-        return alerts
+        return alerts + self._restart_loops.alerts()
 
     def system_uptime(self):
         return subprocess.run("uptime", stdout=subprocess.PIPE, text=True, check=True).stdout
@@ -207,6 +214,7 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
         journal_name = svc_meta.get('systemd_name', svc_name)
         log.info("New service '%s' with journal '%s' discovered", svc_name, journal_name)
         self._journal_tail.monitor_unit(journal_name)
+        self._restart_loops.monitor_unit(journal_name)
 
     def _on_service_logged_err(self, err):
         if err.get('service') in self._telegram_ignore_services:
@@ -236,6 +244,12 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
             self._error_timer = threading.Timer(5.0, self._flush_pending_errors)
             self._error_timer.start()
 
+    def _on_restart_loop(self, service, msg):
+        # Our own errors don't go to the error log's SMS (nor would we want its rate limiting and dedupe): send it
+        log.error(msg)
+        if service not in self._telegram_ignore_services:
+            self._send_text(msg, 'restart loop')
+
     def _flush_pending_errors(self):
         """Send all pending error messages combined with newlines."""
         with self._error_lock:
@@ -244,11 +258,12 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
             combined_msg = '\n'.join(self._pending_errors)
             self._pending_errors = []
             self._error_timer = None
+        self._send_text(combined_msg, 'system error')
 
+    def _send_text(self, msg, reason):
         # Bypass service discovery. Because we monitor other services, we don't keep a map of service=>mqtt_topics.
         # I should fix this, but for now this hack will do.
-        self.broadcast("zmw_sms/send_text",
-                       {'msg': combined_msg, 'msg_source': 'zmw_servicemon', 'msg_reason': 'system error'})
+        self.broadcast("zmw_sms/send_text", {'msg': msg, 'msg_source': 'zmw_servicemon', 'msg_reason': reason})
 
     def stop(self):
         """Stop the service and journal monitor"""
@@ -257,6 +272,7 @@ class ZmwServicemon(ZmwMqttServiceMonitor):
                 self._error_timer.cancel()
                 self._error_timer = None
         self._journal_tail.stop()
+        self._restart_loops.stop()
         self._error_log.stop()
         super().stop()
 
