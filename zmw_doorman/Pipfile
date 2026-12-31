@@ -4,7 +4,7 @@ verify_ssl = true
 name = "pypi"
 
 [packages]
-zzmw-lib = {extras = ["geo", "z2m"], path = "../zzmw_lib", editable = true}
+zzmw-lib = {extras = ["z2m", "geo"], path = "../zzmw_lib", editable = true}
 
 [dev-packages]
 pylint = "*"
