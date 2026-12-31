@@ -18,6 +18,9 @@ ExecStart=@EXEC_START@
 WorkingDirectory=@RUN@
 Restart=always
 RestartSec=10s
+# Use a backoff to prevent unlimited crashloops
+RestartSteps=5
+RestartMaxDelaySec=5min
 # Services exit within ~5s of SIGTERM (service_runner); past this they're killed. Also caps a stop while starting up,
 # if a SIGTERM ever gets lost
 TimeoutStopSec=10s
