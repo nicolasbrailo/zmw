@@ -11,6 +11,7 @@ from z2m_sensor_debouncer import Z2mContactSensorDebouncer
 
 from werkzeug.exceptions import HTTPException
 
+from datetime import datetime
 import os
 import pathlib
 
@@ -53,9 +54,16 @@ class ZmwContactmon(ZmwMqttService):
                                               self._sched)
 
     def get_service_alerts(self):
-        alerts = []
-        for sensor, status in self._timeouts.get_monitoring_sensors().items():
-            alerts.append(f"{sensor}: {status}")
+        timeouts = self._timeouts.get_monitoring_sensors()
+        alerts = [f"{sensor}: {status}" for sensor, status in timeouts.items()]
+        for sensor, state in sorted(self._z2m.get_sensors_state().items()):
+            # Unconfigured sensors have no real normal_state, so their in_normal_state is meaningless
+            if sensor in timeouts or sensor not in self._actions_on_sensor_change:
+                continue
+            if state.get('in_normal_state', True):
+                continue
+            mins = int((datetime.now() - state['changed']).total_seconds() / 60)
+            alerts.append(f"{sensor} in non-normal state (contact={state['contact']}) for {mins} minutes")
         return alerts
 
     def on_service_received_message(self, subtopic, msg):
